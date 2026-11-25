@@ -673,6 +673,7 @@ test "BubbleGrid spherical lens shrinks/fades peripheral orbs, couples neighbor 
     const p_center_pressed = grid.project(0, &orbs, cx, cy);
     const p_right_rippled = grid.project(1, &orbs, cx, cy);
     try std.testing.expect(p_center_pressed.scale < p_center.scale);
+    try std.testing.expect(p_center_pressed.scale >= 0.95);
     try std.testing.expect(p_right_rippled.x > p_right.x);
 }
 
@@ -736,17 +737,22 @@ test "BubbleGrid: monotonic fisheye past sqrt(5), smooth release ripple_orb, hel
     const cy: f32 = 116.5;
     const lens: f32 = 116.5;
 
-    // 1. Strictly monotonic fisheye projection at u > sqrt(5) (2.236) and off-screen fade at u >= 2.2
+    // 1. Strictly monotonic fisheye projection at u > sqrt(5) (2.236) and off-screen fade at u >= 2.65
     var mono_grid = wearos.BubbleGrid.init(84.0, lens, 64.0);
     const far_orbs = [_]wearos.BubbleOrb{
         .{ .home_x = 2.5 * lens, .home_y = 0.0, .base_radius = 24.0 },
+        .{ .home_x = 2.65 * lens, .home_y = 0.0, .base_radius = 24.0 },
         .{ .home_x = 4.0 * lens, .home_y = 0.0, .base_radius = 24.0 },
     };
     const p_25 = mono_grid.project(0, &far_orbs, cx, cy);
-    const p_40 = mono_grid.project(1, &far_orbs, cx, cy);
-    try std.testing.expect(p_40.x > p_25.x);
-    try std.testing.expect(!p_25.visible);
-    try std.testing.expectEqual(@as(f32, 0.0), p_25.alpha);
+    const p_265 = mono_grid.project(1, &far_orbs, cx, cy);
+    const p_40 = mono_grid.project(2, &far_orbs, cx, cy);
+    try std.testing.expect(p_265.x > p_25.x);
+    try std.testing.expect(p_40.x > p_265.x);
+    try std.testing.expect(p_25.visible);
+    try std.testing.expect(p_25.alpha > 0.02 and p_25.alpha < 0.85);
+    try std.testing.expect(!p_265.visible);
+    try std.testing.expectEqual(@as(f32, 0.0), p_265.alpha);
     try std.testing.expect(!p_40.visible);
     try std.testing.expectEqual(@as(f32, 0.0), p_40.alpha);
 
@@ -830,7 +836,7 @@ test "BubbleGrid atan-integral honeycomb lens: exact values, d(r_proj)/dr == sca
     var grid = wearos.BubbleGrid.init(84.0, lens, 76.0);
 
     // 1. Exact lens scale values & monotonic decrease (scale >= 0.24)
-    const sample_u = [_]f32{ 0.0, 0.25, 0.50, 0.76, 1.00, 1.25, 1.55, 2.05, 2.50, 4.00 };
+    const sample_u = [_]f32{ 0.0, 0.25, 0.50, 0.76, 1.00, 1.25, 1.55, 2.05, 2.65, 4.00 };
     var sample_orbs: [sample_u.len]wearos.BubbleOrb = undefined;
     for (sample_u, 0..) |u, idx| {
         sample_orbs[idx] = .{ .home_x = u * lens, .home_y = 0.0, .base_radius = 33.5 };
@@ -843,7 +849,7 @@ test "BubbleGrid atan-integral honeycomb lens: exact values, d(r_proj)/dr == sca
         try std.testing.expect(p.x > prev_x);
         try std.testing.expect(p.scale >= 0.24);
         try std.testing.expect(p.scale < prev_scale);
-        if (u >= 2.05) {
+        if (u >= 2.65) {
             try std.testing.expect(!p.visible);
             try std.testing.expectEqual(@as(f32, 0.0), p.alpha);
         } else {
@@ -858,10 +864,13 @@ test "BubbleGrid atan-integral honeycomb lens: exact values, d(r_proj)/dr == sca
     const p_076 = grid.project(3, &sample_orbs, cx, cy); // u = 0.76
     const p_125 = grid.project(5, &sample_orbs, cx, cy); // u = 1.25
     const p_155 = grid.project(6, &sample_orbs, cx, cy); // u = 1.55
+    const p_205 = grid.project(7, &sample_orbs, cx, cy); // u = 2.05
     try std.testing.expectApproxEqAbs(@as(f32, 1.0), p_center.scale, 0.0005);
     try std.testing.expectApproxEqAbs(@as(f32, 0.629), p_076.scale, 0.001);
     try std.testing.expectApproxEqAbs(@as(f32, 0.452), p_125.scale, 0.001);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.50), p_155.alpha, 0.001);
+    try std.testing.expect(p_155.alpha >= 0.90);
+    try std.testing.expect(p_205.visible);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.85), p_205.alpha, 0.001);
 
     // Closed-form atan-integral radial position check at u = 0.76
     const k: f64 = 1.65;
@@ -941,4 +950,52 @@ test "BubbleGrid atan-integral honeycomb lens: exact values, d(r_proj)/dr == sca
     grid.pan_x = 0.0;
     grid.pan_y = inf;
     try std.testing.expectEqual(@as(?usize, null), grid.focusedOrb(&focus_orbs));
+}
+
+test "BubbleGrid preserves fling velocity across micro-delta lift and glides C1-smoothly into detent" {
+    const orbs = [_]wearos.BubbleOrb{
+        .{ .home_x = 0.0, .home_y = 0.0, .base_radius = 28.0 },
+        .{ .home_x = 64.0, .home_y = 0.0, .base_radius = 24.0 },
+    };
+
+    // 1. Zero-displacement micro-delta (dt < 0.004, |dx| < 1e-4, |dy| < 1e-4) before endDrag() preserves fling velocity
+    var grid = wearos.BubbleGrid.init(84.0, 116.5, 64.0);
+    grid.beginDrag(100.0, 100.0);
+    grid.updateDrag(88.0, 100.0, 0.016);
+    grid.updateDrag(76.0, 100.0, 0.016);
+    const vel_x_before = grid.vel_x;
+    const vel_y_before = grid.vel_y;
+    try std.testing.expect(vel_x_before < -200.0);
+
+    grid.updateDrag(76.0, 100.0, 0.001);
+    try std.testing.expectEqual(vel_x_before, grid.vel_x);
+    try std.testing.expectEqual(vel_y_before, grid.vel_y);
+    grid.endDrag();
+    try std.testing.expectEqual(vel_x_before, grid.vel_x);
+
+    // 2. Fling (vel_x = -250.0) glides smoothly into nearest detent (-64, 0) with C1-continuous velocity and settles <= 180 frames
+    var fling_grid = wearos.BubbleGrid.init(84.0, 116.5, 64.0);
+    fling_grid.vel_x = -250.0;
+    fling_grid.settled = false;
+
+    const dt: f32 = 1.0 / 60.0;
+    var frames: usize = 0;
+    var saw_sub_18 = false;
+    while (frames < 180) : (frames += 1) {
+        const prev_pan_x = fling_grid.pan_x;
+        const still_going = fling_grid.step(dt, &orbs);
+        const eff_vx = (fling_grid.pan_x - prev_pan_x) / dt;
+        // C1 continuous critically-damped spring never position-teleports when crossing speed == 18.0
+        try std.testing.expect(@abs(eff_vx - fling_grid.vel_x) < 25.0);
+        if (@abs(fling_grid.vel_x) < 18.0) {
+            saw_sub_18 = true;
+        }
+        if (!still_going) break;
+    }
+
+    try std.testing.expect(saw_sub_18);
+    try std.testing.expect(!fling_grid.isAnimating());
+    try std.testing.expect(frames < 180);
+    try std.testing.expectApproxEqAbs(@as(f32, -64.0), fling_grid.pan_x, 0.01);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.0), fling_grid.pan_y, 0.01);
 }

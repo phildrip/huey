@@ -1172,12 +1172,14 @@ pub const BubbleGrid = struct {
         self.pan_x = @floatCast(next_px);
         self.pan_y = @floatCast(next_py);
 
-        const eff_dt = @max(@as(f64, dt), 1e-4);
-        const inst_vx: f32 = @floatCast(std.math.clamp(eff_dx / eff_dt, -2500.0, 2500.0));
-        const inst_vy: f32 = @floatCast(std.math.clamp(eff_dy / eff_dt, -2500.0, 2500.0));
-        const blend: f32 = @floatCast(1.0 - @exp(-@min(eff_dt, 0.1) * 20.0));
-        self.vel_x += (inst_vx - self.vel_x) * blend;
-        self.vel_y += (inst_vy - self.vel_y) * blend;
+        if (!(dt < 0.004 and @abs(dx_f64) < 1e-4 and @abs(dy_f64) < 1e-4)) {
+            const eff_dt = @max(@as(f64, dt), 1e-4);
+            const inst_vx: f32 = @floatCast(std.math.clamp(eff_dx / eff_dt, -2500.0, 2500.0));
+            const inst_vy: f32 = @floatCast(std.math.clamp(eff_dy / eff_dt, -2500.0, 2500.0));
+            const blend: f32 = @floatCast(1.0 - @exp(-@min(eff_dt, 0.1) * 14.0));
+            self.vel_x += (inst_vx - self.vel_x) * blend;
+            self.vel_y += (inst_vy - self.vel_y) * blend;
+        }
 
         self.drag_last_x = x;
         self.drag_last_y = y;
@@ -1303,7 +1305,7 @@ pub const BubbleGrid = struct {
 
         const max_r = positiveOrDefault(self.max_pan_radius, DEFAULT_MAX_PAN_RADIUS);
         const clamped_dt = @min(dt, 0.5);
-        const substeps: usize = @max(@as(usize, 1), @as(usize, @intFromFloat(@ceil(clamped_dt / 0.02))));
+        const substeps: usize = @max(@as(usize, 1), @as(usize, @intFromFloat(@ceil(clamped_dt / 0.01))));
         const sub_dt = clamped_dt / @as(f32, @floatFromInt(substeps));
 
         const target_press: f32 = if (self.pressed_orb != null) 1.0 else 0.0;
@@ -1322,7 +1324,7 @@ pub const BubbleGrid = struct {
             }
 
             if (!self.dragging) {
-                const damp = @exp(-sub_dt * 7.5);
+                const damp = @exp(-sub_dt * 4.2);
                 self.vel_x *= damp;
                 self.vel_y *= damp;
 
@@ -1337,16 +1339,21 @@ pub const BubbleGrid = struct {
                     self.vel_y = self.vel_y * extra_damp - ny * excess * 80.0 * sub_dt;
                 }
 
+                target_pan = self.nearestDetent(orbs, max_r);
+                if (pan_r <= max_r + 1.0) {
+                    const speed = std.math.hypot(self.vel_x, self.vel_y);
+                    const spring_w = 1.0 - bubbleSmoothstep(20.0, 110.0, speed);
+                    if (spring_w > 0.001) {
+                        const detent_omega: f32 = 14.0;
+                        const ax = (detent_omega * detent_omega * (target_pan.x - self.pan_x) - 2.0 * detent_omega * self.vel_x) * spring_w;
+                        const ay = (detent_omega * detent_omega * (target_pan.y - self.pan_y) - 2.0 * detent_omega * self.vel_y) * spring_w;
+                        self.vel_x += ax * sub_dt;
+                        self.vel_y += ay * sub_dt;
+                    }
+                }
+
                 self.pan_x += self.vel_x * sub_dt;
                 self.pan_y += self.vel_y * sub_dt;
-
-                target_pan = self.nearestDetent(orbs, max_r);
-                const speed = std.math.hypot(self.vel_x, self.vel_y);
-                if (speed < 18.0 and std.math.hypot(self.pan_x, self.pan_y) <= max_r + 1.0) {
-                    const pull = 1.0 - @exp(-sub_dt * 12.0);
-                    self.pan_x += (target_pan.x - self.pan_x) * pull;
-                    self.pan_y += (target_pan.y - self.pan_y) * pull;
-                }
             }
         }
 
@@ -1421,7 +1428,7 @@ pub const BubbleGrid = struct {
                     const spacing = positiveOrDefault(self.spacing_dp, DEFAULT_SPACING_DP);
                     const ripple_range = 1.45 * spacing;
                     if (std.math.isFinite(d) and d > 0.01 and d < ripple_range) {
-                        const nudge = 2.6 * safe_press_t * (1.0 - d / ripple_range);
+                        const nudge = 1.0 * safe_press_t * (1.0 - d / ripple_range);
                         wx += (dx / d) * nudge;
                         wy += (dy / d) * nudge;
                     }
@@ -1448,11 +1455,11 @@ pub const BubbleGrid = struct {
         const u: f32 = @floatCast(@min(u_f64, 1e6));
         var scale: f32 = std.math.clamp(@as(f32, @floatCast(scale_f64)), @as(f32, @floatCast(LENS_S_MIN)), 1.0);
         if (self.ripple_orb == orb_idx) {
-            scale *= (1.0 - 0.10 * safe_press_t);
+            scale *= (1.0 - 0.04 * safe_press_t);
         }
         const radius = orb.base_radius * scale;
-        const inner_alpha = bubbleLerp(1.0, 0.50, bubbleSmoothstep(0.70, 1.35, u));
-        const far_fade = 1.0 - bubbleSmoothstep(1.55, 2.05, u);
+        const inner_alpha = bubbleLerp(1.0, 0.85, bubbleSmoothstep(1.15, 1.85, u));
+        const far_fade = 1.0 - bubbleSmoothstep(2.10, 2.65, u);
         const alpha = std.math.clamp(inner_alpha * far_fade, 0.0, 1.0);
         const visible = alpha > 0.02 and radius > 0.5;
 
