@@ -1260,28 +1260,6 @@ pub const BubbleGrid = struct {
         return best_idx;
     }
 
-    fn nearestDetent(self: *const BubbleGrid, orbs: []const BubbleOrb, max_r: f32) RingPoint {
-        const idx = self.focusedOrb(orbs) orelse return .{ .x = 0.0, .y = 0.0 };
-        var tx: f64 = -@as(f64, orbs[idx].home_x);
-        var ty: f64 = -@as(f64, orbs[idx].home_y);
-        if (!std.math.isFinite(tx) or !std.math.isFinite(ty)) {
-            return .{ .x = 0.0, .y = 0.0 };
-        }
-        const max_r_f64: f64 = @as(f64, max_r);
-        const tr = std.math.hypot(tx, ty);
-        if (tr > max_r_f64 and tr > 1e-4) {
-            const s = max_r_f64 / tr;
-            tx *= s;
-            ty *= s;
-        }
-        const ftx: f32 = @floatCast(tx);
-        const fty: f32 = @floatCast(ty);
-        if (!std.math.isFinite(ftx) or !std.math.isFinite(fty)) {
-            return .{ .x = 0.0, .y = 0.0 };
-        }
-        return .{ .x = ftx, .y = fty };
-    }
-
     /// Advances inertial scroll, rubber-band bounds, detent snap, and press ripple spring.
     /// Returns `true` while still animating.
     pub fn step(self: *BubbleGrid, dt: f32, orbs: []const BubbleOrb) bool {
@@ -1309,7 +1287,6 @@ pub const BubbleGrid = struct {
         const sub_dt = clamped_dt / @as(f32, @floatFromInt(substeps));
 
         const target_press: f32 = if (self.pressed_orb != null) 1.0 else 0.0;
-        var target_pan: RingPoint = .{ .x = 0.0, .y = 0.0 };
 
         for (0..substeps) |_| {
             // Press spring (critically damped, omega = 28)
@@ -1324,7 +1301,7 @@ pub const BubbleGrid = struct {
             }
 
             if (!self.dragging) {
-                const damp = @exp(-sub_dt * 4.2);
+                const damp = @exp(-sub_dt * 4.8);
                 self.vel_x *= damp;
                 self.vel_y *= damp;
 
@@ -1339,19 +1316,6 @@ pub const BubbleGrid = struct {
                     self.vel_y = self.vel_y * extra_damp - ny * excess * 80.0 * sub_dt;
                 }
 
-                target_pan = self.nearestDetent(orbs, max_r);
-                if (pan_r <= max_r + 1.0) {
-                    const speed = std.math.hypot(self.vel_x, self.vel_y);
-                    const spring_w = 1.0 - bubbleSmoothstep(20.0, 110.0, speed);
-                    if (spring_w > 0.001) {
-                        const detent_omega: f32 = 14.0;
-                        const ax = (detent_omega * detent_omega * (target_pan.x - self.pan_x) - 2.0 * detent_omega * self.vel_x) * spring_w;
-                        const ay = (detent_omega * detent_omega * (target_pan.y - self.pan_y) - 2.0 * detent_omega * self.vel_y) * spring_w;
-                        self.vel_x += ax * sub_dt;
-                        self.vel_y += ay * sub_dt;
-                    }
-                }
-
                 self.pan_x += self.vel_x * sub_dt;
                 self.pan_y += self.vel_y * sub_dt;
             }
@@ -1364,13 +1328,15 @@ pub const BubbleGrid = struct {
         }
 
         if (!self.dragging) {
-            target_pan = self.nearestDetent(orbs, max_r);
             const speed = std.math.hypot(self.vel_x, self.vel_y);
-            const dist_to_detent = std.math.hypot(self.pan_x - target_pan.x, self.pan_y - target_pan.y);
+            const pan_r = std.math.hypot(self.pan_x, self.pan_y);
             const press_converged = @abs(self.press_t - target_press) <= 0.001 and @abs(self.press_vel) <= 0.001;
-            if (speed < 0.5 and dist_to_detent < 0.15 and press_converged) {
-                self.pan_x = target_pan.x;
-                self.pan_y = target_pan.y;
+            if (speed < 1.5 and pan_r <= max_r + 0.15 and press_converged) {
+                if (pan_r > max_r and pan_r > 1e-4) {
+                    const s_clamp = max_r / pan_r;
+                    self.pan_x *= s_clamp;
+                    self.pan_y *= s_clamp;
+                }
                 self.vel_x = 0.0;
                 self.vel_y = 0.0;
                 self.press_t = target_press;
@@ -1440,12 +1406,25 @@ pub const BubbleGrid = struct {
         const r_f64 = std.math.hypot(@as(f64, wx), @as(f64, wy));
         const safe_lens_f64: f64 = @as(f64, safe_lens);
         const u_f64 = r_f64 / safe_lens_f64;
-        // Closed-form integral-matched honeycomb lens: d(r_proj)/dr == scale(u) for all u >= 0
+        // Closed-form C¹ integral-matched plateau honeycomb lens:
+        // - For u <= LENS_U_FLAT: scale == 1.0, r_proj == r (dead-steady 1:1 central plateau, zero resizing)
+        // - For u >  LENS_U_FLAT: smooth Lorentzian roll-off with d(r_proj)/dr == scale(u) for all u >= 0
+        const LENS_U_FLAT: f64 = 0.40;
         const LENS_S_MIN: f64 = 0.24;
-        const LENS_K: f64 = 1.65;
+        const LENS_K: f64 = 3.8;
         const LENS_SQRT_K: f64 = @sqrt(LENS_K);
-        const scale_f64 = LENS_S_MIN + (1.0 - LENS_S_MIN) / (1.0 + LENS_K * u_f64 * u_f64);
-        const r_proj_f64 = safe_lens_f64 * (LENS_S_MIN * u_f64 + (1.0 - LENS_S_MIN) * std.math.atan(LENS_SQRT_K * u_f64) / LENS_SQRT_K);
+        const scale_f64: f64 = if (u_f64 <= LENS_U_FLAT)
+            1.0
+        else blk: {
+            const v = u_f64 - LENS_U_FLAT;
+            break :blk LENS_S_MIN + (1.0 - LENS_S_MIN) / (1.0 + LENS_K * v * v);
+        };
+        const r_proj_f64: f64 = if (u_f64 <= LENS_U_FLAT)
+            r_f64
+        else blk: {
+            const v = u_f64 - LENS_U_FLAT;
+            break :blk safe_lens_f64 * (LENS_U_FLAT + LENS_S_MIN * v + (1.0 - LENS_S_MIN) * std.math.atan(LENS_SQRT_K * v) / LENS_SQRT_K);
+        };
         if (!std.math.isFinite(r_proj_f64)) return invisible;
 
         const proj_x: f32 = if (r_f64 > 1e-4) @floatCast(@as(f64, cx) + @as(f64, wx) * (r_proj_f64 / r_f64)) else cx;
@@ -1473,7 +1452,8 @@ pub const BubbleGrid = struct {
         };
     }
 
-    /// Hit-tests `(px, py)` against projected visible orbs, returning the matching orb with highest `scale`.
+    /// Hit-tests `(px, py)` against projected visible orbs, returning the matching orb with highest `scale`
+    /// (breaking equal-scale ties inside the flat plateau by smaller distance to the orb center).
     pub fn hitTest(self: *const BubbleGrid, orbs: []const BubbleOrb, cx: f32, cy: f32, px: f32, py: f32) ?usize {
         if (!std.math.isFinite(px) or !std.math.isFinite(py) or
             !std.math.isFinite(cx) or !std.math.isFinite(cy))
@@ -1483,14 +1463,16 @@ pub const BubbleGrid = struct {
         const count = @min(orbs.len, MAX_ORBS);
         var best_idx: ?usize = null;
         var best_scale: f32 = -1.0;
+        var best_dist: f64 = std.math.inf(f64);
 
         for (0..count) |i| {
             const p = self.project(i, orbs, cx, cy);
             if (!p.visible) continue;
             const dist = std.math.hypot(@as(f64, px) - @as(f64, p.x), @as(f64, py) - @as(f64, p.y));
             if (dist <= @as(f64, p.radius)) {
-                if (p.scale > best_scale) {
+                if (p.scale > best_scale or (p.scale == best_scale and dist < best_dist)) {
                     best_scale = p.scale;
+                    best_dist = dist;
                     best_idx = i;
                 }
             }
