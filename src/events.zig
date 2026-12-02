@@ -84,6 +84,8 @@ pub const UiEvent = union(enum) {
     scrolled: struct { id: core.NodeId, test_id: []const u8, dx: f32, dy: f32 },
     submitted: struct { id: ?core.NodeId, test_id: []const u8 },
     shortcut: struct { key: Key, mods: Modifiers, codepoint: u21 = 0 },
+
+    pub const empty: UiEvent = .{ .shortcut = .{ .key = .escape, .mods = .{} } };
 };
 
 fn nodeIdEql(a: core.NodeId, b: core.NodeId) bool {
@@ -101,7 +103,7 @@ pub const EventRouter = struct {
     pub const MOUSE_DRAG_SLOP: f32 = 4.0;
     pub const QUEUE_CAPACITY: usize = 128;
 
-    queue: [QUEUE_CAPACITY]UiEvent = undefined,
+    queue: [QUEUE_CAPACITY]UiEvent = @splat(UiEvent.empty),
     queue_len: usize = 0,
     dropped_events: usize = 0,
 
@@ -118,7 +120,7 @@ pub const EventRouter = struct {
     focus: focus_mod.FocusManager = focus_mod.FocusManager.init(),
 
     pub const SavedHandle = struct {
-        buf: [64]u8 = undefined,
+        buf: [64]u8 = @splat(0),
         len: usize = 0,
 
         fn capture(arena: *const core.LayoutArena, maybe_id: ?core.NodeId) SavedHandle {

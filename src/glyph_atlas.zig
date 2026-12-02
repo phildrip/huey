@@ -2,7 +2,7 @@ const std = @import("std");
 const core = @import("core.zig");
 
 const StbttFontInfo = extern struct {
-    storage: [512]u8 align(16) = undefined,
+    storage: [512]u8 align(16) = @splat(0),
 };
 
 extern "c" fn huey_stbtt_get_font_offset_for_index(data: [*]const u8, index: c_int) c_int;

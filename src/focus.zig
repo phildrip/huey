@@ -11,6 +11,13 @@ pub const FocusScope = struct {
     saved_focus_visible: bool,
 };
 
+const empty_scope: FocusScope = .{
+    .container = .{ .index = 0, .gen = 0 },
+    .trap = false,
+    .saved_focus = null,
+    .saved_focus_visible = false,
+};
+
 fn nodeIdEql(a: core.NodeId, b: core.NodeId) bool {
     return a.index == b.index and a.gen == b.gen;
 }
@@ -158,7 +165,7 @@ fn collectFocusableDescendants(
 pub const FocusManager = struct {
     focused_node: ?core.NodeId = null,
     focus_visible: bool = false,
-    scopes: [MAX_SCOPES]FocusScope = undefined,
+    scopes: [MAX_SCOPES]FocusScope = @splat(empty_scope),
     scope_len: usize = 0,
 
     pub fn init() FocusManager {

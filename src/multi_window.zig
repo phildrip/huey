@@ -104,10 +104,30 @@ fn scaleDimension(logical: f32, scale: f32) u32 {
     return @max(@as(u32, 1), @as(u32, @intFromFloat(rounded)));
 }
 
+const empty_output: OutputState = .{
+    .id = 0,
+    .logical_w = 0,
+    .logical_h = 0,
+    .connected = false,
+};
+
+const empty_window: WindowEntry = .{
+    .id = 0,
+    .kind = .toplevel,
+    .output_id = 0,
+    .logical_w = 0.0,
+    .logical_h = 0.0,
+    .scale_factor = 1.0,
+    .refresh_mhz = 60_000,
+    .needs_reraster = false,
+    .dirty = false,
+    .frame_budget_us = DEFAULT_FRAME_INTERVAL_US,
+};
+
 pub const MultiWindowManager = struct {
-    outputs: [MAX_OUTPUTS]OutputState = undefined,
+    outputs: [MAX_OUTPUTS]OutputState = @splat(empty_output),
     output_count: usize = 0,
-    windows: [MAX_WINDOWS]WindowEntry = undefined,
+    windows: [MAX_WINDOWS]WindowEntry = @splat(empty_window),
     window_count: usize = 0,
     next_window_id: u32 = 1,
 

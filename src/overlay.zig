@@ -207,8 +207,15 @@ pub const OverlayEntry = struct {
     rect: core.Rect,
 };
 
+const empty_entry: OverlayEntry = .{
+    .id = 0,
+    .spec = .{},
+    .placed = .{ .rect = .{} },
+    .rect = .{},
+};
+
 pub const OverlayManager = struct {
-    entries: [MAX_OVERLAYS]OverlayEntry = undefined,
+    entries: [MAX_OVERLAYS]OverlayEntry = @splat(empty_entry),
     count: usize = 0,
     next_id: u32 = 1,
 

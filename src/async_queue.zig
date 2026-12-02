@@ -28,7 +28,7 @@ pub const AsyncMessage = struct {
 /// outside the spinlock whenever items remain (`still_pending`), ensuring
 /// level-triggered `epoll` / `ALooper_pollOnce` never misses a wakeup.
 pub const AsyncWakeQueue = struct {
-    buf: [CAPACITY]AsyncMessage = undefined,
+    buf: [CAPACITY]AsyncMessage = @splat(.{}),
     head: usize = 0,
     tail: usize = 0,
     len: usize = 0,

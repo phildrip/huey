@@ -439,7 +439,7 @@ pub const MmapTokenBuffer = struct {
     mapped: ?[*]const u8 = null,
     dev: u64 = 0,
     ino: u64 = 0,
-    path_buf: [4096]u8 = undefined,
+    path_buf: [4096]u8 = @splat(0),
     path_len: usize = 0,
     active: TokenTable,
 

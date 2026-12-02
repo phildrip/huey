@@ -273,7 +273,7 @@ const ClientPhase = enum {
 
 const ClientSlot = struct {
     fd: i32 = -1,
-    req_buf: [MAX_REQ_BYTES + 2]u8 = undefined,
+    req_buf: [MAX_REQ_BYTES + 2]u8 = @splat(0),
     req_len: usize = 0,
     resp_buf: std.ArrayList(u8) = .empty,
     resp_sent: usize = 0,

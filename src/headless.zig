@@ -42,6 +42,13 @@ pub const AtlasView = struct {
     height: u32,
 };
 
+const empty_quad: core.QuadInstance = .{
+    .pos_size = .{ 0.0, 0.0, 0.0, 0.0 },
+    .color = .{ 0.0, 0.0, 0.0, 0.0 },
+    .border_color = .{ 0.0, 0.0, 0.0, 0.0 },
+    .params = .{ 0.0, 0.0, 0.0, 0.0 },
+};
+
 pub const HeadlessSession = struct {
     allocator: std.mem.Allocator,
     arena: core.LayoutArena,
@@ -52,9 +59,9 @@ pub const HeadlessSession = struct {
     virtual_time_ms: f64 = 0.0,
     frame_count: u64 = 0,
     touch_profile: bool = false,
-    quad_buf: [2048]core.QuadInstance = undefined,
+    quad_buf: [2048]core.QuadInstance = @splat(empty_quad),
     last_quad_count: usize = 0,
-    step_events: [128]events.UiEvent = undefined,
+    step_events: [128]events.UiEvent = @splat(events.UiEvent.empty),
     step_events_len: usize = 0,
 
     pub fn init(

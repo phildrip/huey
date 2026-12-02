@@ -363,8 +363,8 @@ pub const EpollLoop = struct {
     pub const MAX_EVENTS: usize = 64;
 
     epoll_fd: i32 = -1,
-    events_buf: [MAX_EVENTS]linux.epoll_event = undefined,
-    tags_buf: [MAX_EVENTS]u64 = undefined,
+    events_buf: [MAX_EVENTS]linux.epoll_event = @splat(.{ .events = 0, .data = .{ .u64 = 0 } }),
+    tags_buf: [MAX_EVENTS]u64 = @splat(0),
 
     pub fn init() !EpollLoop {
         const rc = linux.epoll_create1(linux.EPOLL.CLOEXEC);
@@ -521,8 +521,8 @@ pub const WaylandClient = struct {
     outputs: std.ArrayList(OutputInfo) = .empty,
     surfaces: std.ArrayList(SurfaceState) = .empty,
 
-    input_queue: [INPUT_QUEUE_CAPACITY]events.InputEvent = undefined,
-    drain_buf: [INPUT_QUEUE_CAPACITY]events.InputEvent = undefined,
+    input_queue: [INPUT_QUEUE_CAPACITY]events.InputEvent = @splat(.focus_lost),
+    drain_buf: [INPUT_QUEUE_CAPACITY]events.InputEvent = @splat(.focus_lost),
     input_len: usize = 0,
     dropped_input_events: usize = 0,
 

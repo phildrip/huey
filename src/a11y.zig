@@ -237,7 +237,7 @@ pub const A11yTree = struct {
     visited: std.ArrayList(bool) = .empty,
     generation: u64 = 0,
 
-    ann_bufs: [MAX_ANNOUNCEMENTS][MAX_ANNOUNCEMENT_LEN]u8 = undefined,
+    ann_bufs: [MAX_ANNOUNCEMENTS][MAX_ANNOUNCEMENT_LEN]u8 = @splat(@splat(0)),
     ann_lens: [MAX_ANNOUNCEMENTS]u8 = @splat(0),
     ann_politeness: [MAX_ANNOUNCEMENTS]LivePoliteness = @splat(.off),
     ann_head: usize = 0,
