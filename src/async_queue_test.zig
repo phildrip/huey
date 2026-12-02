@@ -23,6 +23,7 @@ test "AsyncWakeQueue delivers multi-producer background messages and wakes Linux
     }.run;
 
     var t1 = try std.Thread.spawn(.{}, worker, .{WorkerCtx{ .q = &q, .base = 100 }});
+    errdefer t1.join();
     var t2 = try std.Thread.spawn(.{}, worker, .{WorkerCtx{ .q = &q, .base = 200 }});
     t1.join();
     t2.join();
@@ -167,6 +168,7 @@ test "AsyncWakeQueue concurrent producers and polling consumer lose zero wakeups
     }.run;
 
     var t1 = try std.Thread.spawn(.{}, worker, .{WorkerCtx{ .q = &q, .base = 1000, .count = per_producer }});
+    errdefer t1.join();
     var t2 = try std.Thread.spawn(.{}, worker, .{WorkerCtx{ .q = &q, .base = 2000, .count = per_producer }});
 
     var received: usize = 0;
