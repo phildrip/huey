@@ -170,6 +170,7 @@ test "AsyncWakeQueue concurrent producers and polling consumer lose zero wakeups
     var t1 = try std.Thread.spawn(.{}, worker, .{WorkerCtx{ .q = &q, .base = 1000, .count = per_producer }});
     errdefer t1.join();
     var t2 = try std.Thread.spawn(.{}, worker, .{WorkerCtx{ .q = &q, .base = 2000, .count = per_producer }});
+    errdefer t2.join();
 
     var received: usize = 0;
     var tag_sum: u64 = 0;
