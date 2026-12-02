@@ -97,23 +97,25 @@ test "Hierarchical clip_children intersects nested clip_rects, culls offscreen q
 
 test "ImeState manages preedit composition, cursor range, commit, and cancel cleanly" {
     var state = ime.ImeState.init();
-    try std.testing.expect(!state.composing);
+    try std.testing.expect(!state.isComposing());
 
     state.setPreedit("nihao", 2, 5);
-    try std.testing.expect(state.composing);
+    try std.testing.expect(state.isComposing());
     try std.testing.expectEqualStrings("nihao", state.preeditText());
-    try std.testing.expectEqual(@as(usize, 2), state.cursor_start);
-    try std.testing.expectEqual(@as(usize, 5), state.cursor_end);
+    try std.testing.expectEqual(@as(usize, 2), state.cursorStart());
+    try std.testing.expectEqual(@as(usize, 5), state.cursorEnd());
 
     state.commit("你好");
-    try std.testing.expect(!state.composing);
+    try std.testing.expect(!state.isComposing());
     try std.testing.expectEqualStrings("", state.preeditText());
+    try std.testing.expect(state.hasCommitted());
     try std.testing.expectEqualStrings("你好", state.takeCommitted().?);
+    try std.testing.expect(!state.hasCommitted());
     try std.testing.expectEqual(@as(?[]const u8, null), state.takeCommitted());
 
     state.setPreedit("temp", 0, 4);
     state.cancel();
-    try std.testing.expect(!state.composing);
+    try std.testing.expect(!state.isComposing());
     try std.testing.expectEqualStrings("", state.preeditText());
 }
 
@@ -249,9 +251,9 @@ test "ImeState handles UTF-8 clamping, empty preedit, and caretRect" {
     var state = ime.ImeState.init();
     // Empty text sets composing = false
     state.setPreedit("abc", 1, 2);
-    try std.testing.expect(state.composing);
+    try std.testing.expect(state.isComposing());
     state.setPreedit("", 0, 0);
-    try std.testing.expect(!state.composing);
+    try std.testing.expect(!state.isComposing());
 
     // 255 ASCII bytes + 3-byte UTF-8 char ("你") = 258 bytes -> clamped cleanly to 255 bytes
     var long_buf: [258]u8 = @splat(0);
@@ -259,14 +261,14 @@ test "ImeState handles UTF-8 clamping, empty preedit, and caretRect" {
     @memcpy(long_buf[255..258], "你");
     state.setPreedit(&long_buf, 1000, 1000);
     try std.testing.expectEqual(@as(usize, 255), state.preeditText().len);
-    try std.testing.expectEqual(@as(usize, 255), state.cursor_start);
-    try std.testing.expectEqual(@as(usize, 255), state.cursor_end);
+    try std.testing.expectEqual(@as(usize, 255), state.cursorStart());
+    try std.testing.expectEqual(@as(usize, 255), state.cursorEnd());
     try std.testing.expect(std.unicode.utf8ValidateSlice(state.preeditText()));
 
     // Mid-codepoint cursor index clamps to UTF-8 boundary
     state.setPreedit("你好", 1, 4);
-    try std.testing.expectEqual(@as(usize, 0), state.cursor_start);
-    try std.testing.expectEqual(@as(usize, 3), state.cursor_end);
+    try std.testing.expectEqual(@as(usize, 0), state.cursorStart());
+    try std.testing.expectEqual(@as(usize, 3), state.cursorEnd());
 
     // caretRect resolves target node layout rect and ignores stale NodeId
     var arena = core.LayoutArena.init(std.testing.allocator);
@@ -276,7 +278,7 @@ test "ImeState handles UTF-8 clamping, empty preedit, and caretRect" {
     arena.layout(200.0, 200.0);
 
     try std.testing.expect(state.caretRect(&arena) == null);
-    state.target_node = input;
+    state.focusNode(input);
     const caret = state.caretRect(&arena).?;
     try std.testing.expect(caret.x >= 10.0 and caret.y >= 10.0);
     try std.testing.expect(caret.w > 0.0 and caret.h > 0.0);
@@ -300,19 +302,19 @@ test "ImeState regression: strict UTF-8 prefix, reversed cursor range, commit em
     state.setPreedit(&emoji_edge, 300, 100);
     try std.testing.expect(std.unicode.utf8ValidateSlice(state.preeditText()));
     try std.testing.expectEqual(@as(usize, 254), state.preeditText().len);
-    try std.testing.expectEqual(@as(usize, 100), state.cursor_start);
-    try std.testing.expectEqual(@as(usize, 254), state.cursor_end);
+    try std.testing.expectEqual(@as(usize, 100), state.cursorStart());
+    try std.testing.expectEqual(@as(usize, 254), state.cursorEnd());
 
     // Reversed cursor range normalizes to [min, max]
     state.setPreedit("nihao", 5, 2);
-    try std.testing.expectEqual(@as(usize, 2), state.cursor_start);
-    try std.testing.expectEqual(@as(usize, 5), state.cursor_end);
+    try std.testing.expectEqual(@as(usize, 2), state.cursorStart());
+    try std.testing.expectEqual(@as(usize, 5), state.cursorEnd());
 
     // commit("") clears preedit but preserves unconsumed pending commit
     state.commit("你好");
     state.setPreedit("abc", 0, 3);
     state.commit("");
-    try std.testing.expect(!state.composing);
+    try std.testing.expect(!state.isComposing());
     try std.testing.expectEqualStrings("你好", state.takeCommitted().?);
     try std.testing.expectEqual(@as(?[]const u8, null), state.takeCommitted());
 
@@ -329,7 +331,7 @@ test "ImeState regression: strict UTF-8 prefix, reversed cursor range, commit em
     const input = try arena.addChild(scroller, .{ .kind = .card, .height = 40.0 });
     arena.layout(200.0, 200.0);
 
-    state.target_node = input;
+    state.focusNode(input);
     try std.testing.expect(state.caretRect(&arena) != null);
 
     // Scrolled completely above scroller (y = 10 - 100 = -90..-50) -> null
@@ -343,8 +345,92 @@ test "ImeState regression: strict UTF-8 prefix, reversed cursor range, commit em
     const r2 = try arena2.addNode(.{ .kind = .vstack });
     const disabled_input = try arena2.addChild(r2, .{ .kind = .card, .height = 40.0, .disabled = true });
     arena2.layout(200.0, 200.0);
-    state.target_node = disabled_input;
+    state.focusNode(disabled_input);
     try std.testing.expect(state.caretRect(&arena2) == null);
+}
+
+test "ImeState: ImeFocus tagged union enforces unfocused/focused/composing invariants" {
+    var arena = core.LayoutArena.init(std.testing.allocator);
+    defer arena.deinit();
+    const root = try arena.addNode(.{ .kind = .vstack });
+    const input = try arena.addChild(root, .{ .kind = .card, .height = 40.0 });
+
+    var state = ime.ImeState.init();
+    try std.testing.expect(state.focus == .unfocused);
+    try std.testing.expectEqual(@as(?core.NodeId, null), state.targetNode());
+    try std.testing.expect(!state.isComposing());
+
+    state.focusNode(input);
+    try std.testing.expect(state.focus == .focused);
+    try std.testing.expectEqual(@as(?core.NodeId, input), state.targetNode());
+    try std.testing.expect(state.focus.focused.phase == .idle);
+
+    state.setPreedit("abc", 1, 3);
+    try std.testing.expectEqual(@as(?core.NodeId, input), state.targetNode());
+    try std.testing.expect(state.focus.focused.phase == .composing);
+
+    // cancel() returns phase to .idle while keeping target node focused
+    state.cancel();
+    try std.testing.expectEqual(@as(?core.NodeId, input), state.targetNode());
+    try std.testing.expect(state.focus.focused.phase == .idle);
+
+    // blur() clears both target node and any active composition atomically
+    state.setPreedit("xyz", 0, 3);
+    state.blur();
+    try std.testing.expect(state.focus == .unfocused);
+    try std.testing.expectEqual(@as(?core.NodeId, null), state.targetNode());
+    try std.testing.expect(!state.isComposing());
+    try std.testing.expectEqualStrings("", state.preeditText());
+}
+
+test "ImeState: blur/focus-switch clear stale state and self-aliasing slices are safe" {
+    var arena = core.LayoutArena.init(std.testing.allocator);
+    defer arena.deinit();
+    const root = try arena.addNode(.{ .kind = .vstack });
+    const input_a = try arena.addChild(root, .{ .kind = .card, .height = 40.0 });
+    const input_b = try arena.addChild(root, .{ .kind = .card, .height = 40.0 });
+
+    var state = ime.ImeState.init();
+    state.focusNode(input_a);
+    state.setPreedit("abc", 1, 3);
+    state.commit("committed_a");
+    try std.testing.expect(state.hasCommitted());
+
+    // blur() clears pending committed text as well as focus
+    state.blur();
+    try std.testing.expect(!state.hasCommitted());
+    try std.testing.expectEqual(@as(?[]const u8, null), state.takeCommitted());
+
+    // Re-focusing the SAME node preserves active composition
+    state.focusNode(input_a);
+    state.setPreedit("nihao", 0, 5);
+    state.focusNode(input_a);
+    try std.testing.expect(state.isComposing());
+    try std.testing.expectEqualStrings("nihao", state.preeditText());
+
+    // Switching focus to a DIFFERENT node resets phase and pending commit
+    state.commit("keep_away");
+    state.setPreedit("draft", 0, 5);
+    state.focusNode(input_b);
+    try std.testing.expectEqual(@as(?core.NodeId, input_b), state.targetNode());
+    try std.testing.expect(!state.isComposing());
+    try std.testing.expect(!state.hasCommitted());
+    try std.testing.expectEqual(@as(?[]const u8, null), state.takeCommitted());
+
+    // Self-aliasing setPreedit and commit must not panic
+    state.setPreedit("hello", 0, 5);
+    state.setPreedit(state.preeditText(), 1, 4);
+    try std.testing.expectEqualStrings("hello", state.preeditText());
+    try std.testing.expectEqual(@as(usize, 1), state.cursorStart());
+    try std.testing.expectEqual(@as(usize, 4), state.cursorEnd());
+
+    state.setPreedit(state.preeditText()[1..], 0, 4);
+    try std.testing.expectEqualStrings("ello", state.preeditText());
+
+    state.commit("world");
+    const alias_commit = state.takeCommitted().?;
+    state.commit(alias_commit);
+    try std.testing.expectEqualStrings("world", state.takeCommitted().?);
 }
 
 test "layoutChildren clamps extreme scroll offsets without Inf or NaN" {

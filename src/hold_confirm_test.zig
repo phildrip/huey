@@ -158,3 +158,81 @@ test "HoldToConfirm: spark pool exhaustion, buffer truncation, and invalid quad 
     try std.testing.expectEqual(@as(usize, 0), ctrl.emitPerimeterFireworkQuads(&buf, std.math.nan(f32), 100, 90, 4, .{ 0, 0, 200, 200 }));
     try std.testing.expectEqual(@as(usize, 0), ctrl.emitPerimeterFireworkQuads(&buf, 100, 100, 90, 4, .{ 0, 0, std.math.nan(f32), 200 }));
 }
+
+test "HoldToConfirm: HoldState tagged union enforces phase invariants and tracks elapsed_s" {
+    var ctrl = hc.HoldToConfirm.init(0.5);
+    try std.testing.expectEqual(hc.HoldState.idle, ctrl.state);
+    try std.testing.expect(!ctrl.isHolding());
+    try std.testing.expectEqual(@as(?i32, null), ctrl.activePointerId());
+    try std.testing.expect(!ctrl.isCompletedThisPress());
+
+    ctrl.beginHold(42);
+    switch (ctrl.state) {
+        .holding => |h| {
+            try std.testing.expectEqual(@as(i32, 42), h.pointer_id);
+            try std.testing.expectEqual(@as(f32, 0.0), h.elapsed_s);
+        },
+        else => return error.UnexpectedHoldState,
+    }
+    try std.testing.expect(ctrl.isHolding());
+    try std.testing.expectEqual(@as(?i32, 42), ctrl.activePointerId());
+    try std.testing.expect(ctrl.holding);
+    try std.testing.expect(!ctrl.completed_this_press);
+
+    try std.testing.expect(!ctrl.step(0.05));
+    try std.testing.expectApproxEqAbs(@as(f32, 0.05), ctrl.state.holding.elapsed_s, 1e-4);
+
+    // Step to completion -> transitions cleanly from .holding to .completed (mutually exclusive)
+    var fired = false;
+    for (0..20) |_| {
+        if (ctrl.step(0.05)) fired = true;
+    }
+    try std.testing.expect(fired);
+    switch (ctrl.state) {
+        .completed => |c| try std.testing.expectEqual(@as(i32, 42), c.pointer_id),
+        else => return error.UnexpectedHoldState,
+    }
+    try std.testing.expect(!ctrl.isHolding());
+    try std.testing.expect(ctrl.isCompletedThisPress());
+    try std.testing.expectEqual(@as(?i32, 42), ctrl.activePointerId());
+    try std.testing.expect(!ctrl.holding);
+    try std.testing.expect(ctrl.completed_this_press);
+
+    // Wrong pointer cannot clear .completed
+    ctrl.endHold(99);
+    try std.testing.expect(ctrl.state == .completed);
+
+    // Matching pointer clears to .idle
+    ctrl.endHold(42);
+    try std.testing.expectEqual(hc.HoldState.idle, ctrl.state);
+    try std.testing.expectEqual(@as(?i32, null), ctrl.activePointerId());
+    try std.testing.expect(!ctrl.completed_this_press);
+}
+
+test "HoldToConfirm: completed state blocks secondary pointer hijack and progress matches elapsed_s" {
+    var ctrl = hc.HoldToConfirm.init(0.3);
+    ctrl.beginHold(10);
+    // Step with small dt: progress must stay strictly derived from elapsed_s / hold_duration_s
+    var fired = false;
+    for (0..31) |_| {
+        if (ctrl.step(0.01)) {
+            fired = true;
+            break;
+        }
+        try std.testing.expectEqual(@min(@as(f32, 1.0), ctrl.state.holding.elapsed_s / ctrl.hold_duration_s), ctrl.progress);
+    }
+    try std.testing.expect(fired);
+    try std.testing.expect(ctrl.state == .completed);
+    try std.testing.expectEqual(@as(i32, 10), ctrl.state.completed.pointer_id);
+
+    // Secondary pointer must NOT hijack .completed state
+    ctrl.beginHold(99);
+    try std.testing.expect(ctrl.state == .completed);
+    try std.testing.expectEqual(@as(i32, 10), ctrl.state.completed.pointer_id);
+    try std.testing.expect(!ctrl.isHolding());
+
+    // Same pointer re-pressing restarts cleanly
+    ctrl.beginHold(10);
+    try std.testing.expect(ctrl.state == .holding);
+    try std.testing.expectEqual(@as(i32, 10), ctrl.state.holding.pointer_id);
+}

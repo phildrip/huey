@@ -190,7 +190,7 @@ test "TouchArbiter cancels tap on horizontal swipe over non-slider" {
     try std.testing.expectEqual(te.GestureDecision.cancelled, arb.onMove(0, 115.0, 160.0));
     try std.testing.expectEqual(te.GestureDecision.cancelled, arb.onUp(0));
     try std.testing.expectEqual(te.GestureDecision.idle, arb.state);
-    try std.testing.expectEqual(@as(?i32, null), arb.active_pointer);
+    try std.testing.expectEqual(@as(?i32, null), arb.activePointer());
 }
 
 test "TouchArbiter isolates secondary pointers in multi-touch and supports onCancel" {
@@ -198,17 +198,17 @@ test "TouchArbiter isolates secondary pointers in multi-touch and supports onCan
 
     // Non-finite down is ignored
     arb.onDown(0, std.math.nan(f32), 100.0, .toggle);
-    try std.testing.expectEqual(@as(?i32, null), arb.active_pointer);
+    try std.testing.expectEqual(@as(?i32, null), arb.activePointer());
     try std.testing.expectEqual(te.GestureDecision.idle, arb.state);
 
     // Primary pointer 1 goes down
     arb.onDown(1, 50.0, 50.0, .slider);
-    try std.testing.expectEqual(@as(?i32, 1), arb.active_pointer);
+    try std.testing.expectEqual(@as(?i32, 1), arb.activePointer());
     try std.testing.expectEqual(te.GestureDecision.pending, arb.state);
 
     // Secondary pointer 2 down/move/up/cancel must all be ignored
     arb.onDown(2, 200.0, 200.0, .toggle);
-    try std.testing.expectEqual(@as(?i32, 1), arb.active_pointer);
+    try std.testing.expectEqual(@as(?i32, 1), arb.activePointer());
     try std.testing.expectEqual(te.GestureDecision.idle, arb.onMove(2, 250.0, 200.0));
     try std.testing.expectEqual(te.GestureDecision.idle, arb.onUp(2));
     try std.testing.expectEqual(te.GestureDecision.idle, arb.onCancel(2));
@@ -221,7 +221,7 @@ test "TouchArbiter isolates secondary pointers in multi-touch and supports onCan
     // Primary pointer 1 can lock horizontal_drag and be cancelled cleanly
     try std.testing.expectEqual(te.GestureDecision.horizontal_drag, arb.onMove(1, 65.0, 51.0));
     try std.testing.expectEqual(te.GestureDecision.cancelled, arb.onCancel(1));
-    try std.testing.expectEqual(@as(?i32, null), arb.active_pointer);
+    try std.testing.expectEqual(@as(?i32, null), arb.activePointer());
     try std.testing.expectEqual(te.GestureDecision.idle, arb.state);
 }
 
@@ -414,10 +414,33 @@ test "TouchArbiter resets when onDown repeats with the same pointer_id" {
 
     // Missed up followed by duplicate onDown on same pointer_id=0 resets to fresh pending gesture
     arb.onDown(0, 200.0, 200.0, .toggle);
-    try std.testing.expectEqual(@as(?i32, 0), arb.active_pointer);
+    try std.testing.expectEqual(@as(?i32, 0), arb.activePointer());
     try std.testing.expectEqual(te.GestureDecision.pending, arb.state);
-    try std.testing.expectEqual(@as(?core.NodeKind, .toggle), arb.target_kind);
-    try std.testing.expectEqual(@as(f32, 200.0), arb.down_x);
-    try std.testing.expectEqual(@as(f32, 200.0), arb.down_y);
+    try std.testing.expectEqual(@as(?core.NodeKind, .toggle), arb.targetKind());
+    try std.testing.expectEqual(@as(f32, 200.0), arb.capture.active.down_x);
+    try std.testing.expectEqual(@as(f32, 200.0), arb.capture.active.down_y);
     try std.testing.expectEqual(te.GestureDecision.tap, arb.onUp(0));
+}
+
+test "TouchArbiter: PointerCapture tagged union binds pointer_id, down coords, and optional target_kind" {
+    var arb = te.TouchArbiter.init();
+    try std.testing.expect(arb.capture == .none);
+    try std.testing.expectEqual(@as(?i32, null), arb.activePointer());
+    try std.testing.expectEqual(@as(?core.NodeKind, null), arb.targetKind());
+
+    // Pointer down on empty space (target_kind = null) still captures and allows vertical_scroll
+    arb.onDown(5, 10.0, 20.0, null);
+    switch (arb.capture) {
+        .active => |c| {
+            try std.testing.expectEqual(@as(i32, 5), c.pointer_id);
+            try std.testing.expectEqual(@as(f32, 10.0), c.down_x);
+            try std.testing.expectEqual(@as(f32, 20.0), c.down_y);
+            try std.testing.expectEqual(@as(?core.NodeKind, null), c.target_kind);
+        },
+        .none => return error.ExpectedActiveCapture,
+    }
+    try std.testing.expectEqual(te.GestureDecision.vertical_scroll, arb.onMove(5, 10.0, 40.0));
+    try std.testing.expectEqual(te.GestureDecision.scroll_end, arb.onUp(5));
+    try std.testing.expect(arb.capture == .none);
+    try std.testing.expectEqual(@as(?core.NodeKind, null), arb.targetKind());
 }

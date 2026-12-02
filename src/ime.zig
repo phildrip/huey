@@ -3,22 +3,92 @@ const core = @import("core.zig");
 
 pub const MAX_IME_BUF: usize = 256;
 
+pub const PreeditSpan = struct {
+    len: usize,
+    cursor_start: usize,
+    cursor_end: usize,
+};
+
+pub const ImePhase = union(enum) {
+    idle,
+    composing: PreeditSpan,
+};
+
+pub const ImeFocus = union(enum) {
+    unfocused,
+    focused: struct {
+        node: ?core.NodeId = null,
+        phase: ImePhase = .idle,
+    },
+};
+
+pub const PendingCommit = union(enum) {
+    none,
+    ready: usize,
+};
+
 /// Zero-allocation IME composition and commit state.
 pub const ImeState = struct {
     preedit_buf: [MAX_IME_BUF]u8 = @splat(0),
-    preedit_len: usize = 0,
-    cursor_start: usize = 0,
-    cursor_end: usize = 0,
-    composing: bool = false,
-
     committed_buf: [MAX_IME_BUF]u8 = @splat(0),
-    committed_len: usize = 0,
-    has_committed: bool = false,
-
-    target_node: ?core.NodeId = null,
+    focus: ImeFocus = .unfocused,
+    committed: PendingCommit = .none,
 
     pub fn init() ImeState {
         return .{};
+    }
+
+    pub fn focusNode(self: *ImeState, node: core.NodeId) void {
+        const same_node = switch (self.focus) {
+            .unfocused => false,
+            .focused => |f| if (f.node) |cur| (cur.index == node.index and cur.gen == node.gen) else false,
+        };
+        if (same_node) return;
+        self.committed = .none;
+        self.focus = .{ .focused = .{ .node = node, .phase = .idle } };
+    }
+
+    pub fn blur(self: *ImeState) void {
+        self.focus = .unfocused;
+        self.committed = .none;
+    }
+
+    pub fn targetNode(self: *const ImeState) ?core.NodeId {
+        return switch (self.focus) {
+            .unfocused => null,
+            .focused => |f| f.node,
+        };
+    }
+
+    pub fn isComposing(self: *const ImeState) bool {
+        return switch (self.focus) {
+            .unfocused => false,
+            .focused => |f| f.phase == .composing,
+        };
+    }
+
+    pub fn cursorStart(self: *const ImeState) usize {
+        return switch (self.focus) {
+            .unfocused => 0,
+            .focused => |f| switch (f.phase) {
+                .idle => 0,
+                .composing => |span| span.cursor_start,
+            },
+        };
+    }
+
+    pub fn cursorEnd(self: *const ImeState) usize {
+        return switch (self.focus) {
+            .unfocused => 0,
+            .focused => |f| switch (f.phase) {
+                .idle => 0,
+                .composing => |span| span.cursor_end,
+            },
+        };
+    }
+
+    pub fn hasCommitted(self: *const ImeState) bool {
+        return self.committed == .ready;
     }
 
     fn validUtf8PrefixLen(text: []const u8, max_len: usize) usize {
@@ -50,44 +120,61 @@ pub const ImeState = struct {
             self.cancel();
             return;
         }
-        @memcpy(self.preedit_buf[0..copy_len], text[0..copy_len]);
-        self.preedit_len = copy_len;
+        std.mem.copyForwards(u8, self.preedit_buf[0..copy_len], text[0..copy_len]);
         const active = self.preedit_buf[0..copy_len];
         const cs = clampUtf8Cursor(active, cursor_start);
         const ce = clampUtf8Cursor(active, cursor_end);
-        self.cursor_start = @min(cs, ce);
-        self.cursor_end = @max(cs, ce);
-        self.composing = true;
+        const span: PreeditSpan = .{
+            .len = copy_len,
+            .cursor_start = @min(cs, ce),
+            .cursor_end = @max(cs, ce),
+        };
+        const existing_node = self.targetNode();
+        self.focus = .{ .focused = .{
+            .node = existing_node,
+            .phase = .{ .composing = span },
+        } };
     }
 
     pub fn preeditText(self: *const ImeState) []const u8 {
-        return self.preedit_buf[0..self.preedit_len];
+        return switch (self.focus) {
+            .unfocused => "",
+            .focused => |f| switch (f.phase) {
+                .idle => "",
+                .composing => |span| self.preedit_buf[0..span.len],
+            },
+        };
     }
 
     pub fn commit(self: *ImeState, text: []const u8) void {
         self.cancel();
         const copy_len = validUtf8PrefixLen(text, MAX_IME_BUF);
         if (copy_len == 0) return;
-        @memcpy(self.committed_buf[0..copy_len], text[0..copy_len]);
-        self.committed_len = copy_len;
-        self.has_committed = true;
+        std.mem.copyForwards(u8, self.committed_buf[0..copy_len], text[0..copy_len]);
+        self.committed = .{ .ready = copy_len };
     }
 
     pub fn takeCommitted(self: *ImeState) ?[]const u8 {
-        if (!self.has_committed) return null;
-        self.has_committed = false;
-        return self.committed_buf[0..self.committed_len];
+        switch (self.committed) {
+            .none => return null,
+            .ready => |len| {
+                self.committed = .none;
+                return self.committed_buf[0..len];
+            },
+        }
     }
 
     pub fn cancel(self: *ImeState) void {
-        self.preedit_len = 0;
-        self.cursor_start = 0;
-        self.cursor_end = 0;
-        self.composing = false;
+        switch (self.focus) {
+            .unfocused => {},
+            .focused => |*f| {
+                f.phase = .idle;
+            },
+        }
     }
 
     pub fn caretRect(self: *const ImeState, arena: *const core.LayoutArena) ?core.Rect {
-        const target = self.target_node orelse return null;
+        const target = self.targetNode() orelse return null;
         if (!arena.isEnabledTree(target)) return null;
         const r = arena.getRect(target) orelse return null;
         if (!std.math.isFinite(r.x) or !std.math.isFinite(r.y) or

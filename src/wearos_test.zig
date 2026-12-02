@@ -111,24 +111,24 @@ test "transformQuadsForAmbient strips shadows, blacks backgrounds with 1px outli
 
 test "SurfaceHost manages attached -> ambient -> exit ambient -> paused -> detached lifecycle" {
     var host = wearos.SurfaceHost.init();
-    try std.testing.expectEqual(wearos.SurfaceHostState.detached, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.detached, host.hostState());
     try std.testing.expect(!host.canDraw());
 
     // Ignoring surface changes / ambient updates while detached
     host.onSurfaceChanged(454, 454);
     host.onAmbientUpdate();
-    try std.testing.expectEqual(wearos.SurfaceHostState.detached, host.state);
-    try std.testing.expectEqual(@as(u32, 0), host.width_px);
+    try std.testing.expectEqual(wearos.SurfaceHostState.detached, host.hostState());
+    try std.testing.expectEqual(@as(u32, 0), host.widthPx());
     try std.testing.expectEqual(@as(u64, 0), host.ambient_updates);
 
     // Null ANativeWindow cannot attach
     host.onSurfaceCreated(null);
-    try std.testing.expectEqual(wearos.SurfaceHostState.detached, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.detached, host.hostState());
 
     // Attach valid window & resize
     var dummy_window: u8 = 1;
     host.onSurfaceCreated(&dummy_window);
-    try std.testing.expectEqual(wearos.SurfaceHostState.attached, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.attached, host.hostState());
     try std.testing.expectEqual(@as(u64, 1), host.generation);
     try std.testing.expect(!host.canDraw()); // size not set yet
 
@@ -139,7 +139,7 @@ test "SurfaceHost manages attached -> ambient -> exit ambient -> paused -> detac
 
     // Enter ambient mode
     host.onEnterAmbient(true, true);
-    try std.testing.expectEqual(wearos.SurfaceHostState.ambient, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.ambient, host.hostState());
     try std.testing.expect(host.low_bit_ambient);
     try std.testing.expect(host.burn_in_protection);
     try std.testing.expect(host.consumeRedraw());
@@ -156,24 +156,24 @@ test "SurfaceHost manages attached -> ambient -> exit ambient -> paused -> detac
 
     // Exit ambient back to interactive attached
     host.onExitAmbient();
-    try std.testing.expectEqual(wearos.SurfaceHostState.attached, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.attached, host.hostState());
     try std.testing.expect(host.consumeRedraw());
     host.applyToConfig(&cfg);
     try std.testing.expect(!cfg.ambient);
 
     // Pause / resume
     host.onPause();
-    try std.testing.expectEqual(wearos.SurfaceHostState.paused, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.paused, host.hostState());
     try std.testing.expect(!host.canDraw());
     host.onResume();
-    try std.testing.expectEqual(wearos.SurfaceHostState.attached, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.attached, host.hostState());
     try std.testing.expect(host.canDraw());
 
     // Destroy surface
     host.onSurfaceDestroyed();
-    try std.testing.expectEqual(wearos.SurfaceHostState.detached, host.state);
-    try std.testing.expect(host.native_window == null);
-    try std.testing.expectEqual(@as(u32, 0), host.width_px);
+    try std.testing.expectEqual(wearos.SurfaceHostState.detached, host.hostState());
+    try std.testing.expect(host.nativeWindow() == null);
+    try std.testing.expectEqual(@as(u32, 0), host.widthPx());
     try std.testing.expect(!host.canDraw());
 }
 
@@ -342,25 +342,25 @@ test "SurfaceHost handles paused/ambient interactions and window swap resets" {
 
     // paused -> onEnterAmbient keeps state .paused, then onResume transitions to .ambient
     host.onPause();
-    try std.testing.expectEqual(wearos.SurfaceHostState.paused, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.paused, host.hostState());
     host.onEnterAmbient(true, true);
-    try std.testing.expectEqual(wearos.SurfaceHostState.paused, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.paused, host.hostState());
     try std.testing.expect(host.pending_ambient);
     host.onResume();
-    try std.testing.expectEqual(wearos.SurfaceHostState.ambient, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.ambient, host.hostState());
     try std.testing.expect(host.canDraw());
 
     // ambient -> onPause -> onResume returns to .ambient
     host.onPause();
-    try std.testing.expectEqual(wearos.SurfaceHostState.paused, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.paused, host.hostState());
     try std.testing.expect(!host.canDraw());
     host.onResume();
-    try std.testing.expectEqual(wearos.SurfaceHostState.ambient, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.ambient, host.hostState());
 
     // Swapping to win_b resets width_px/height_px until onSurfaceChanged
     host.onSurfaceCreated(&win_b);
-    try std.testing.expectEqual(@as(u32, 0), host.width_px);
-    try std.testing.expectEqual(@as(u32, 0), host.height_px);
+    try std.testing.expectEqual(@as(u32, 0), host.widthPx());
+    try std.testing.expectEqual(@as(u32, 0), host.heightPx());
     try std.testing.expect(!host.canDraw());
 
     // Swapping window while paused must not override .paused
@@ -368,7 +368,7 @@ test "SurfaceHost handles paused/ambient interactions and window swap resets" {
     host.onExitAmbient();
     host.onPause();
     host.onSurfaceCreated(&win_a);
-    try std.testing.expectEqual(wearos.SurfaceHostState.paused, host.state);
+    try std.testing.expectEqual(wearos.SurfaceHostState.paused, host.hostState());
 }
 
 test "safeRect with extreme chin_dp and ringRadius(inf) clamp to zero" {
@@ -730,7 +730,7 @@ test "BubbleGrid drag rubber-band, pure friction glide, recenter, and NaN/Inf sa
     try std.testing.expect(bad_grid.max_pan_radius > 0.0 and bad_grid.lens_radius > 0.0 and bad_grid.spacing_dp > 0.0);
 
     grid.beginDrag(nan, inf);
-    try std.testing.expect(!grid.dragging);
+    try std.testing.expect(!grid.isDragging());
     grid.beginDrag(10.0, 10.0);
     grid.updateDrag(nan, 20.0, 0.016);
     grid.updateDrag(20.0, 20.0, nan);
@@ -1023,4 +1023,100 @@ test "BubbleGrid preserves fling velocity across micro-delta lift and glides smo
     try std.testing.expect(fling_grid.pan_x < -45.0 and fling_grid.pan_x > -58.0);
     try std.testing.expect(@abs(fling_grid.pan_x - (-64.0)) > 5.0); // coasts naturally, does not snap to orb 1 detent
     try std.testing.expectApproxEqAbs(@as(f32, 0.0), fling_grid.pan_y, 0.01);
+}
+
+test "SurfaceHost SurfaceState union binds window pointer strictly to attached state" {
+    var host = wearos.SurfaceHost.init();
+    try std.testing.expect(host.state == .detached);
+    try std.testing.expectEqual(@as(?*anyopaque, null), host.nativeWindow());
+
+    // Entering ambient while detached keeps SurfaceState == .detached and queues pending_ambient
+    host.onEnterAmbient(true, false);
+    try std.testing.expect(host.state == .detached);
+    try std.testing.expect(host.pending_ambient);
+
+    var win: u8 = 7;
+    host.onSurfaceCreated(&win);
+    switch (host.state) {
+        .attached => |att| {
+            try std.testing.expectEqual(@as(*anyopaque, @ptrCast(&win)), att.window);
+            try std.testing.expectEqual(wearos.AttachedSurfaceMode.ambient, att.mode);
+            try std.testing.expectEqual(@as(u32, 0), att.width_px);
+            try std.testing.expectEqual(@as(u32, 0), att.height_px);
+        },
+        .detached => return error.ExpectedAttachedSurface,
+    }
+
+    host.onSurfaceDestroyed();
+    try std.testing.expect(host.state == .detached);
+    try std.testing.expectEqual(@as(?*anyopaque, null), host.nativeWindow());
+    try std.testing.expectEqual(@as(u32, 0), host.widthPx());
+    try std.testing.expectEqual(@as(u32, 0), host.heightPx());
+}
+
+test "BubbleGrid Interaction union enforces mutual exclusion between pressed and dragging" {
+    var grid = wearos.BubbleGrid.init(84.0, 116.5, 64.0);
+    try std.testing.expect(grid.interaction == .idle);
+    try std.testing.expect(!grid.isDragging());
+    try std.testing.expectEqual(@as(?usize, null), grid.pressedOrb());
+    try std.testing.expectEqual(@as(?usize, null), grid.pressed_orb);
+
+    grid.setPressedOrb(2);
+    try std.testing.expectEqual(wearos.BubbleGrid.Interaction{ .pressed = 2 }, grid.interaction);
+    try std.testing.expect(!grid.isDragging());
+    try std.testing.expectEqual(@as(?usize, 2), grid.pressedOrb());
+    try std.testing.expectEqual(@as(?usize, 2), grid.pressed_orb);
+
+    // beginDrag transitions directly from .pressed to .dragging and clears pressed_orb
+    grid.beginDrag(10.0, 20.0);
+    try std.testing.expect(grid.interaction == .dragging);
+    try std.testing.expect(grid.isDragging());
+    try std.testing.expectEqual(@as(?usize, null), grid.pressedOrb());
+    try std.testing.expectEqual(@as(?usize, null), grid.pressed_orb);
+
+    // setPressedOrb(null) while dragging does not cancel active drag
+    grid.setPressedOrb(null);
+    try std.testing.expect(grid.isDragging());
+
+    // setPressedOrb(idx) replaces dragging with pressed (mutually exclusive)
+    grid.setPressedOrb(3);
+    try std.testing.expectEqual(wearos.BubbleGrid.Interaction{ .pressed = 3 }, grid.interaction);
+    try std.testing.expect(!grid.isDragging());
+    try std.testing.expectEqual(@as(?usize, 3), grid.pressedOrb());
+
+    // endDrag() while pressed leaves pressed untouched
+    grid.endDrag();
+    try std.testing.expectEqual(@as(?usize, 3), grid.pressedOrb());
+
+    grid.recenter();
+    try std.testing.expect(grid.interaction == .idle);
+    try std.testing.expectEqual(@as(?usize, null), grid.pressedOrb());
+    try std.testing.expectEqual(@as(?usize, null), grid.pressed_orb);
+}
+
+test "SurfaceHost.onSurfaceChanged keeps needs_redraw false while paused and BubbleGrid idle no-ops preserve settled" {
+    var host = wearos.SurfaceHost.init();
+    var win: u8 = 3;
+    host.onSurfaceCreated(&win);
+    host.onSurfaceChanged(454, 454);
+    try std.testing.expect(host.consumeRedraw());
+    host.onPause();
+    try std.testing.expect(!host.needs_redraw);
+
+    // Resizing while paused must update dimensions without flipping needs_redraw to true
+    host.onSurfaceChanged(400, 400);
+    try std.testing.expectEqual(@as(u32, 400), host.widthPx());
+    try std.testing.expectEqual(@as(u32, 400), host.heightPx());
+    try std.testing.expect(!host.needs_redraw);
+
+    // BubbleGrid idle no-ops (endDrag / setPressedOrb(null)) must not disturb settled == true
+    var grid = wearos.BubbleGrid.init(84.0, 116.5, 64.0);
+    try std.testing.expect(grid.settled);
+    try std.testing.expect(!grid.isAnimating());
+    grid.endDrag();
+    try std.testing.expect(grid.settled);
+    try std.testing.expect(!grid.isAnimating());
+    grid.setPressedOrb(null);
+    try std.testing.expect(grid.settled);
+    try std.testing.expect(!grid.isAnimating());
 }

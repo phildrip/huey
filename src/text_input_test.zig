@@ -174,25 +174,25 @@ test "M6: clip_rect culling and IME cancel on blur/clear" {
     defer inp.deinit();
     inp.setFocused(true);
     inp.ime.setPreedit("nihao", 0, 5);
-    try std.testing.expect(inp.ime.composing);
+    try std.testing.expect(inp.ime.isComposing());
     inp.setFocused(false);
-    try std.testing.expect(!inp.ime.composing);
+    try std.testing.expect(!inp.ime.isComposing());
 
     inp.setFocused(true);
     inp.ime.setPreedit("ni", 0, 2);
     inp.clear();
-    try std.testing.expect(!inp.ime.composing);
+    try std.testing.expect(!inp.ime.isComposing());
 
     var ta = try text_input.TextArea.init(alloc, .{});
     defer ta.deinit();
     ta.setFocused(true);
     ta.ime.setPreedit("ka", 0, 2);
     ta.setFocused(false);
-    try std.testing.expect(!ta.ime.composing);
+    try std.testing.expect(!ta.ime.isComposing());
     ta.setFocused(true);
     ta.ime.setPreedit("ka", 0, 2);
     ta.clear();
-    try std.testing.expect(!ta.ime.composing);
+    try std.testing.expect(!ta.ime.isComposing());
 
     const tbl = tokens.TokenTable.nordDefault();
     var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);

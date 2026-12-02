@@ -285,11 +285,18 @@ pub fn hitTestWithTouchSlop(
     return best_id;
 }
 
+pub const PointerCapture = union(enum) {
+    none,
+    active: struct {
+        pointer_id: i32,
+        down_x: f32,
+        down_y: f32,
+        target_kind: ?core.NodeKind = null,
+    },
+};
+
 pub const TouchArbiter = struct {
-    active_pointer: ?i32 = null,
-    down_x: f32 = 0,
-    down_y: f32 = 0,
-    target_kind: ?core.NodeKind = null,
+    capture: PointerCapture = .none,
     state: GestureDecision = .idle,
 
     pub fn init() TouchArbiter {
@@ -300,6 +307,20 @@ pub const TouchArbiter = struct {
         self.* = .{};
     }
 
+    pub fn activePointer(self: *const TouchArbiter) ?i32 {
+        return switch (self.capture) {
+            .none => null,
+            .active => |c| c.pointer_id,
+        };
+    }
+
+    pub fn targetKind(self: *const TouchArbiter) ?core.NodeKind {
+        return switch (self.capture) {
+            .none => null,
+            .active => |c| c.target_kind,
+        };
+    }
+
     pub fn onDown(
         self: *TouchArbiter,
         pointer_id: i32,
@@ -308,31 +329,37 @@ pub const TouchArbiter = struct {
         target_kind: ?core.NodeKind,
     ) void {
         if (!std.math.isFinite(x) or !std.math.isFinite(y)) return;
-        if (self.active_pointer) |ap| {
-            if (ap != pointer_id) return;
+        switch (self.capture) {
+            .active => |c| if (c.pointer_id != pointer_id) return,
+            .none => {},
         }
-        self.active_pointer = pointer_id;
-        self.down_x = x;
-        self.down_y = y;
-        self.target_kind = target_kind;
+        self.capture = .{ .active = .{
+            .pointer_id = pointer_id,
+            .down_x = x,
+            .down_y = y,
+            .target_kind = target_kind,
+        } };
         self.state = .pending;
     }
 
     pub fn onMove(self: *TouchArbiter, pointer_id: i32, x: f32, y: f32) GestureDecision {
-        const active = self.active_pointer orelse return .idle;
-        if (active != pointer_id) return .idle;
+        const cap = switch (self.capture) {
+            .none => return .idle,
+            .active => |c| c,
+        };
+        if (cap.pointer_id != pointer_id) return .idle;
         if (!std.math.isFinite(x) or !std.math.isFinite(y)) return self.state;
 
         switch (self.state) {
             .vertical_scroll, .horizontal_drag => return self.state,
             .pending => {
-                const dx: f64 = @as(f64, x) - @as(f64, self.down_x);
-                const dy: f64 = @as(f64, y) - @as(f64, self.down_y);
+                const dx: f64 = @as(f64, x) - @as(f64, cap.down_x);
+                const dy: f64 = @as(f64, y) - @as(f64, cap.down_y);
                 const slop: f64 = @as(f64, DRAG_SLOP_DP);
                 if (dx * dx + dy * dy >= slop * slop) {
                     const adx = @abs(dx);
                     const ady = @abs(dy);
-                    if (self.target_kind == .slider and adx >= ady) {
+                    if (cap.target_kind == .slider and adx >= ady) {
                         self.state = .horizontal_drag;
                     } else if (ady >= adx) {
                         self.state = .vertical_scroll;
@@ -347,8 +374,11 @@ pub const TouchArbiter = struct {
     }
 
     pub fn onUp(self: *TouchArbiter, pointer_id: i32) GestureDecision {
-        const active = self.active_pointer orelse return .idle;
-        if (active != pointer_id) return .idle;
+        const cap = switch (self.capture) {
+            .none => return .idle,
+            .active => |c| c,
+        };
+        if (cap.pointer_id != pointer_id) return .idle;
         const decision: GestureDecision = switch (self.state) {
             .pending => .tap,
             .vertical_scroll => .scroll_end,
@@ -360,8 +390,11 @@ pub const TouchArbiter = struct {
     }
 
     pub fn onCancel(self: *TouchArbiter, pointer_id: i32) GestureDecision {
-        const active = self.active_pointer orelse return .idle;
-        if (active != pointer_id) return .idle;
+        const cap = switch (self.capture) {
+            .none => return .idle,
+            .active => |c| c,
+        };
+        if (cap.pointer_id != pointer_id) return .idle;
         self.reset();
         return .cancelled;
     }

@@ -47,13 +47,28 @@ pub fn arcColorForProgress(t_raw: f32) core.Color {
     return animation.lerpColorOklab(core.Nord.aurora_yellow, core.Nord.aurora_orange, (t - 0.5) * 2.0);
 }
 
+pub const HoldState = union(enum) {
+    idle,
+    holding: struct {
+        pointer_id: i32,
+        elapsed_s: f32 = 0.0,
+    },
+    completed: struct {
+        pointer_id: i32,
+    },
+};
+
 pub const HoldToConfirm = struct {
     hold_duration_s: f32 = DEFAULT_DURATION_S,
+    state: HoldState = .idle,
+    /// Backwards-compatible mirror of `state == .holding`.
     holding: bool = false,
+    /// Backwards-compatible mirror of the active pointer id in `.holding`/`.completed`.
     active_pointer_id: ?i32 = null,
     progress: f32 = 0.0,
     fired_count: u32 = 0,
     burst_timer_s: f32 = 0.0,
+    /// Backwards-compatible mirror of `state == .completed`.
     completed_this_press: bool = false,
     sparks: [MAX_SPARKS]Spark = @splat(.{}),
     rng_state: u32 = 0x9E3779B9,
@@ -65,20 +80,61 @@ pub const HoldToConfirm = struct {
         };
     }
 
+    fn setState(self: *HoldToConfirm, next: HoldState) void {
+        self.state = next;
+        switch (next) {
+            .idle => {
+                self.holding = false;
+                self.active_pointer_id = null;
+                self.completed_this_press = false;
+            },
+            .holding => |h| {
+                self.holding = true;
+                self.active_pointer_id = h.pointer_id;
+                self.completed_this_press = false;
+            },
+            .completed => |c| {
+                self.holding = false;
+                self.active_pointer_id = c.pointer_id;
+                self.completed_this_press = true;
+            },
+        }
+    }
+
+    pub fn isHolding(self: *const HoldToConfirm) bool {
+        return self.state == .holding;
+    }
+
+    pub fn activePointerId(self: *const HoldToConfirm) ?i32 {
+        return switch (self.state) {
+            .idle => null,
+            .holding => |h| h.pointer_id,
+            .completed => |c| c.pointer_id,
+        };
+    }
+
+    pub fn isCompletedThisPress(self: *const HoldToConfirm) bool {
+        return self.state == .completed;
+    }
+
     pub fn beginHold(self: *HoldToConfirm, pointer_id: i32) void {
-        if (self.holding) return;
-        self.holding = true;
-        self.active_pointer_id = pointer_id;
-        self.completed_this_press = false;
+        switch (self.state) {
+            .idle => {},
+            .holding => return,
+            .completed => |c| if (c.pointer_id != pointer_id) return,
+        }
+        self.setState(.{ .holding = .{ .pointer_id = pointer_id, .elapsed_s = 0.0 } });
         self.progress = 0.0;
         self.burst_timer_s = 0.0;
         self.spawn_accum_s = 0.0;
     }
 
     pub fn updatePointerMove(self: *HoldToConfirm, pointer_id: i32, x: f32, y: f32, bounds: core.Rect) void {
-        if (!self.holding) return;
-        const pid = self.active_pointer_id orelse return;
-        if (pid != pointer_id) return;
+        const h = switch (self.state) {
+            .holding => |h| h,
+            else => return,
+        };
+        if (h.pointer_id != pointer_id) return;
 
         const valid_pt = std.math.isFinite(x) and std.math.isFinite(y);
         const valid_bounds = std.math.isFinite(bounds.x) and std.math.isFinite(bounds.y) and
@@ -89,25 +145,24 @@ pub const HoldToConfirm = struct {
             x < bounds.x - POINTER_SLOP_DP or x > bounds.x + bounds.w + POINTER_SLOP_DP or
             y < bounds.y - POINTER_SLOP_DP or y > bounds.y + bounds.h + POINTER_SLOP_DP)
         {
-            self.holding = false;
-            self.active_pointer_id = null;
+            self.setState(.idle);
         }
     }
 
     pub fn endHold(self: *HoldToConfirm, pointer_id: i32) void {
-        if (self.active_pointer_id) |pid| {
-            if (pid == pointer_id) {
-                self.holding = false;
-                self.active_pointer_id = null;
-                self.completed_this_press = false;
-            }
+        switch (self.state) {
+            .idle => {},
+            .holding => |h| {
+                if (h.pointer_id == pointer_id) self.setState(.idle);
+            },
+            .completed => |c| {
+                if (c.pointer_id == pointer_id) self.setState(.idle);
+            },
         }
     }
 
     pub fn cancel(self: *HoldToConfirm) void {
-        self.holding = false;
-        self.active_pointer_id = null;
-        self.completed_this_press = false;
+        self.setState(.idle);
     }
 
     pub fn reset(self: *HoldToConfirm) void {
@@ -129,7 +184,7 @@ pub const HoldToConfirm = struct {
     }
 
     pub fn isAnimating(self: *const HoldToConfirm) bool {
-        return self.holding or self.progress > 0.0 or self.burst_timer_s > 0.0 or self.activeSparkCount() > 0;
+        return self.state == .holding or self.progress > 0.0 or self.burst_timer_s > 0.0 or self.activeSparkCount() > 0;
     }
 
     fn nextRandU32(self: *HoldToConfirm) u32 {
@@ -236,26 +291,33 @@ pub const HoldToConfirm = struct {
 
         self.burst_timer_s = @max(0.0, self.burst_timer_s - dt);
 
-        if (self.holding and !self.completed_this_press) {
-            self.progress = @min(1.0, self.progress + dt / self.hold_duration_s);
-            self.spawn_accum_s = @min(self.spawn_accum_s + dt, MAX_DT_S);
-            while (self.spawn_accum_s >= TRAIL_SPAWN_INTERVAL_S) {
-                self.spawn_accum_s -= TRAIL_SPAWN_INTERVAL_S;
-                self.spawnTrailSpark(self.progress);
-            }
-            if (self.progress >= 1.0) {
-                self.progress = 1.0;
-                self.fired_count +%= 1;
-                self.completed_this_press = true;
-                self.holding = false;
-                self.burst_timer_s = BURST_DURATION_S;
-                self.spawn_accum_s = 0.0;
-                self.spawnBurstSparks();
-                return true;
-            }
-        } else if (self.burst_timer_s <= 0.0) {
-            self.progress = @max(0.0, self.progress - dt * REWIND_RATE_PER_S);
-            self.spawn_accum_s = 0.0;
+        switch (self.state) {
+            .holding => |*h| {
+                const pid = h.pointer_id;
+                const prev_elapsed = if (std.math.isFinite(h.elapsed_s) and h.elapsed_s >= 0.0) h.elapsed_s else 0.0;
+                h.elapsed_s = @min(self.hold_duration_s, prev_elapsed + dt);
+                self.progress = @min(1.0, h.elapsed_s / self.hold_duration_s);
+                self.spawn_accum_s = @min(self.spawn_accum_s + dt, MAX_DT_S);
+                while (self.spawn_accum_s >= TRAIL_SPAWN_INTERVAL_S) {
+                    self.spawn_accum_s -= TRAIL_SPAWN_INTERVAL_S;
+                    self.spawnTrailSpark(self.progress);
+                }
+                if (h.elapsed_s >= self.hold_duration_s or self.progress >= 1.0) {
+                    self.progress = 1.0;
+                    self.fired_count +%= 1;
+                    self.setState(.{ .completed = .{ .pointer_id = pid } });
+                    self.burst_timer_s = BURST_DURATION_S;
+                    self.spawn_accum_s = 0.0;
+                    self.spawnBurstSparks();
+                    return true;
+                }
+            },
+            .idle, .completed => {
+                if (self.burst_timer_s <= 0.0) {
+                    self.progress = @max(0.0, self.progress - dt * REWIND_RATE_PER_S);
+                    self.spawn_accum_s = 0.0;
+                }
+            },
         }
 
         return false;

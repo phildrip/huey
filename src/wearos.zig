@@ -913,12 +913,27 @@ pub const SurfaceHostState = enum {
     paused,
 };
 
-/// Pure state machine tracking a Wear OS SurfaceView + AmbientCallback host lifecycle.
-pub const SurfaceHost = struct {
-    state: SurfaceHostState = .detached,
-    native_window: ?*anyopaque = null,
+pub const AttachedSurfaceMode = enum {
+    active,
+    ambient,
+    paused,
+};
+
+pub const AttachedSurface = struct {
+    window: *anyopaque,
     width_px: u32 = 0,
     height_px: u32 = 0,
+    mode: AttachedSurfaceMode = .active,
+};
+
+pub const SurfaceState = union(enum) {
+    detached,
+    attached: AttachedSurface,
+};
+
+/// Pure state machine tracking a Wear OS SurfaceView + AmbientCallback host lifecycle.
+pub const SurfaceHost = struct {
+    state: SurfaceState = .detached,
     low_bit_ambient: bool = false,
     burn_in_protection: bool = false,
     pending_ambient: bool = false,
@@ -930,35 +945,79 @@ pub const SurfaceHost = struct {
         return .{};
     }
 
+    pub fn hostState(self: *const SurfaceHost) SurfaceHostState {
+        return switch (self.state) {
+            .detached => .detached,
+            .attached => |att| switch (att.mode) {
+                .active => .attached,
+                .ambient => .ambient,
+                .paused => .paused,
+            },
+        };
+    }
+
+    pub fn nativeWindow(self: *const SurfaceHost) ?*anyopaque {
+        return switch (self.state) {
+            .detached => null,
+            .attached => |att| att.window,
+        };
+    }
+
+    pub fn widthPx(self: *const SurfaceHost) u32 {
+        return switch (self.state) {
+            .detached => 0,
+            .attached => |att| att.width_px,
+        };
+    }
+
+    pub fn heightPx(self: *const SurfaceHost) u32 {
+        return switch (self.state) {
+            .detached => 0,
+            .attached => |att| att.height_px,
+        };
+    }
+
     pub fn onSurfaceCreated(self: *SurfaceHost, window: ?*anyopaque) void {
-        if (window == null) {
+        const win = window orelse {
             self.onSurfaceDestroyed();
             return;
-        }
-        if (window != self.native_window) {
-            self.width_px = 0;
-            self.height_px = 0;
-        }
-        self.native_window = window;
+        };
         self.generation +%= 1;
-        if (self.state != .paused) {
-            self.state = if (self.pending_ambient) .ambient else .attached;
-            self.needs_redraw = true;
+        switch (self.state) {
+            .detached => {
+                self.state = .{ .attached = .{
+                    .window = win,
+                    .mode = if (self.pending_ambient) .ambient else .active,
+                } };
+                self.needs_redraw = true;
+            },
+            .attached => |*att| {
+                if (att.window != win) {
+                    att.window = win;
+                    att.width_px = 0;
+                    att.height_px = 0;
+                }
+                if (att.mode != .paused) {
+                    att.mode = if (self.pending_ambient) .ambient else .active;
+                    self.needs_redraw = true;
+                }
+            },
         }
     }
 
     pub fn onSurfaceChanged(self: *SurfaceHost, width_px: u32, height_px: u32) void {
-        if (self.state == .detached or self.native_window == null) return;
-        self.width_px = width_px;
-        self.height_px = height_px;
-        self.needs_redraw = (width_px > 0 and height_px > 0);
+        switch (self.state) {
+            .detached => return,
+            .attached => |*att| {
+                att.width_px = width_px;
+                att.height_px = height_px;
+                self.needs_redraw = (width_px > 0 and height_px > 0 and att.mode != .paused);
+            },
+        }
     }
 
     pub fn onSurfaceDestroyed(self: *SurfaceHost) void {
         self.state = .detached;
-        self.native_window = null;
-        self.width_px = 0;
-        self.height_px = 0;
         self.needs_redraw = false;
     }
 
@@ -966,44 +1025,73 @@ pub const SurfaceHost = struct {
         self.low_bit_ambient = low_bit_ambient;
         self.burn_in_protection = burn_in_protection;
         self.pending_ambient = true;
-        if (self.state == .detached or self.state == .paused) return;
-        self.state = .ambient;
-        self.needs_redraw = true;
+        switch (self.state) {
+            .detached => {},
+            .attached => |*att| {
+                if (att.mode != .paused) {
+                    att.mode = .ambient;
+                    self.needs_redraw = true;
+                }
+            },
+        }
     }
 
     pub fn onExitAmbient(self: *SurfaceHost) void {
         self.pending_ambient = false;
-        if (self.state == .ambient) {
-            self.state = .attached;
-            self.needs_redraw = true;
+        switch (self.state) {
+            .detached => {},
+            .attached => |*att| {
+                if (att.mode == .ambient) {
+                    att.mode = .active;
+                    self.needs_redraw = true;
+                }
+            },
         }
     }
 
     pub fn onAmbientUpdate(self: *SurfaceHost) void {
-        if (self.state != .ambient) return;
-        self.ambient_updates +%= 1;
-        self.needs_redraw = true;
+        switch (self.state) {
+            .detached => {},
+            .attached => |att| {
+                if (att.mode == .ambient) {
+                    self.ambient_updates +%= 1;
+                    self.needs_redraw = true;
+                }
+            },
+        }
     }
 
     pub fn onPause(self: *SurfaceHost) void {
-        if (self.state == .attached or self.state == .ambient) {
-            self.state = .paused;
-            self.needs_redraw = false;
+        switch (self.state) {
+            .detached => {},
+            .attached => |*att| {
+                if (att.mode != .paused) {
+                    att.mode = .paused;
+                    self.needs_redraw = false;
+                }
+            },
         }
     }
 
     pub fn onResume(self: *SurfaceHost) void {
-        if (self.state == .paused) {
-            self.state = if (self.pending_ambient) .ambient else .attached;
-            self.needs_redraw = true;
+        switch (self.state) {
+            .detached => {},
+            .attached => |*att| {
+                if (att.mode == .paused) {
+                    att.mode = if (self.pending_ambient) .ambient else .active;
+                    self.needs_redraw = true;
+                }
+            },
         }
     }
 
     pub fn canDraw(self: *const SurfaceHost) bool {
-        return (self.state == .attached or self.state == .ambient) and
-            self.native_window != null and
-            self.width_px > 0 and
-            self.height_px > 0;
+        return switch (self.state) {
+            .detached => false,
+            .attached => |att| (att.mode == .active or att.mode == .ambient) and
+                att.width_px > 0 and
+                att.height_px > 0,
+        };
     }
 
     pub fn consumeRedraw(self: *SurfaceHost) bool {
@@ -1013,7 +1101,7 @@ pub const SurfaceHost = struct {
     }
 
     pub fn applyToConfig(self: *const SurfaceHost, cfg: *WearConfig) void {
-        cfg.ambient = (self.state == .ambient);
+        cfg.ambient = (self.hostState() == .ambient);
         cfg.low_bit_ambient = self.low_bit_ambient;
         cfg.burn_in_protection = self.burn_in_protection;
     }
@@ -1054,13 +1142,21 @@ fn positiveOrDefault(v: f32, fallback: f32) f32 {
 pub const BubbleGrid = struct {
     pub const MAX_ORBS: usize = 19;
 
+    pub const Interaction = union(enum) {
+        idle,
+        pressed: usize,
+        dragging: struct {
+            last_x: f32,
+            last_y: f32,
+        },
+    };
+
     pan_x: f32 = 0.0,
     pan_y: f32 = 0.0,
     vel_x: f32 = 0.0,
     vel_y: f32 = 0.0,
-    dragging: bool = false,
-    drag_last_x: f32 = 0.0,
-    drag_last_y: f32 = 0.0,
+    interaction: Interaction = .idle,
+    /// Backwards-compatible mirror of `pressedOrb()`.
     pressed_orb: ?usize = null,
     ripple_orb: ?usize = null,
     press_t: f32 = 0.0,
@@ -1073,6 +1169,25 @@ pub const BubbleGrid = struct {
     const DEFAULT_MAX_PAN_RADIUS: f32 = 84.0;
     const DEFAULT_LENS_RADIUS: f32 = 116.5;
     const DEFAULT_SPACING_DP: f32 = 64.0;
+
+    fn setInteraction(self: *BubbleGrid, next: Interaction) void {
+        self.interaction = next;
+        self.pressed_orb = switch (next) {
+            .pressed => |idx| idx,
+            .idle, .dragging => null,
+        };
+    }
+
+    pub fn isDragging(self: *const BubbleGrid) bool {
+        return self.interaction == .dragging;
+    }
+
+    pub fn pressedOrb(self: *const BubbleGrid) ?usize {
+        return switch (self.interaction) {
+            .pressed => |idx| idx,
+            .idle, .dragging => null,
+        };
+    }
 
     /// Initializes a `BubbleGrid` while sanitizing non-finite or non-positive geometry parameters.
     pub fn init(max_pan_radius: f32, lens_radius: f32, spacing_dp: f32) BubbleGrid {
@@ -1127,17 +1242,17 @@ pub const BubbleGrid = struct {
 
     pub fn beginDrag(self: *BubbleGrid, x: f32, y: f32) void {
         if (!std.math.isFinite(x) or !std.math.isFinite(y)) return;
-        self.dragging = true;
-        self.drag_last_x = x;
-        self.drag_last_y = y;
+        self.setInteraction(.{ .dragging = .{ .last_x = x, .last_y = y } });
         self.vel_x = 0.0;
         self.vel_y = 0.0;
-        self.pressed_orb = null;
         self.settled = false;
     }
 
     pub fn updateDrag(self: *BubbleGrid, x: f32, y: f32, dt: f32) void {
-        if (!self.dragging) return;
+        const drag = switch (self.interaction) {
+            .dragging => |*d| d,
+            else => return,
+        };
         if (!std.math.isFinite(x) or !std.math.isFinite(y) or !std.math.isFinite(dt) or dt <= 0.0) return;
 
         self.pan_x = sanitizeFinite(self.pan_x);
@@ -1145,8 +1260,8 @@ pub const BubbleGrid = struct {
         self.vel_x = sanitizeFinite(self.vel_x);
         self.vel_y = sanitizeFinite(self.vel_y);
 
-        const dx_f64: f64 = @as(f64, x) - @as(f64, self.drag_last_x);
-        const dy_f64: f64 = @as(f64, y) - @as(f64, self.drag_last_y);
+        const dx_f64: f64 = @as(f64, x) - @as(f64, drag.last_x);
+        const dy_f64: f64 = @as(f64, y) - @as(f64, drag.last_y);
         if (!std.math.isFinite(dx_f64) or !std.math.isFinite(dy_f64)) return;
 
         const max_r_f64: f64 = @as(f64, positiveOrDefault(self.max_pan_radius, DEFAULT_MAX_PAN_RADIUS));
@@ -1181,22 +1296,27 @@ pub const BubbleGrid = struct {
             self.vel_y += (inst_vy - self.vel_y) * blend;
         }
 
-        self.drag_last_x = x;
-        self.drag_last_y = y;
+        drag.last_x = x;
+        drag.last_y = y;
         self.settled = false;
     }
 
     pub fn endDrag(self: *BubbleGrid) void {
-        self.dragging = false;
-        self.settled = false;
+        if (self.interaction == .dragging) {
+            self.setInteraction(.idle);
+            self.settled = false;
+        }
     }
 
     pub fn setPressedOrb(self: *BubbleGrid, idx: ?usize) void {
-        self.pressed_orb = idx;
-        if (idx != null) {
-            self.ripple_orb = idx;
+        if (idx) |orb_idx| {
+            self.setInteraction(.{ .pressed = orb_idx });
+            self.ripple_orb = orb_idx;
+            self.settled = false;
+        } else if (self.interaction == .pressed) {
+            self.setInteraction(.idle);
+            self.settled = false;
         }
-        self.settled = false;
     }
 
     pub fn recenter(self: *BubbleGrid) void {
@@ -1204,8 +1324,7 @@ pub const BubbleGrid = struct {
         self.pan_y = 0.0;
         self.vel_x = 0.0;
         self.vel_y = 0.0;
-        self.dragging = false;
-        self.pressed_orb = null;
+        self.setInteraction(.idle);
         self.ripple_orb = null;
         self.press_t = 0.0;
         self.press_vel = 0.0;
@@ -1213,8 +1332,8 @@ pub const BubbleGrid = struct {
     }
 
     pub fn isAnimating(self: *const BubbleGrid) bool {
-        const target_press: f32 = if (self.pressed_orb != null) 1.0 else 0.0;
-        return self.dragging or
+        const target_press: f32 = if (self.interaction == .pressed) 1.0 else 0.0;
+        return self.interaction == .dragging or
             !self.settled or
             @abs(self.vel_x) > 0.0 or
             @abs(self.vel_y) > 0.0 or
@@ -1274,8 +1393,13 @@ pub const BubbleGrid = struct {
         self.press_t = sanitizeUnit(self.press_t);
         self.press_vel = sanitizeFinite(self.press_vel);
 
-        if (self.pressed_orb != null and !isValidOrbIdx(self.pressed_orb, orbs)) {
-            self.pressed_orb = null;
+        switch (self.interaction) {
+            .pressed => |idx| {
+                if (!isValidOrbIdx(idx, orbs)) {
+                    self.setInteraction(.idle);
+                }
+            },
+            .idle, .dragging => {},
         }
         if (self.ripple_orb != null and !isValidOrbIdx(self.ripple_orb, orbs)) {
             self.ripple_orb = null;
@@ -1286,7 +1410,9 @@ pub const BubbleGrid = struct {
         const substeps: usize = @max(@as(usize, 1), @as(usize, @intFromFloat(@ceil(clamped_dt / 0.01))));
         const sub_dt = clamped_dt / @as(f32, @floatFromInt(substeps));
 
-        const target_press: f32 = if (self.pressed_orb != null) 1.0 else 0.0;
+        const is_dragging = self.interaction == .dragging;
+        const has_pressed = self.interaction == .pressed;
+        const target_press: f32 = if (has_pressed) 1.0 else 0.0;
 
         for (0..substeps) |_| {
             // Press spring (critically damped, omega = 28)
@@ -1300,7 +1426,7 @@ pub const BubbleGrid = struct {
                 self.press_vel = 0.0;
             }
 
-            if (!self.dragging) {
+            if (!is_dragging) {
                 const damp = @exp(-sub_dt * 4.8);
                 self.vel_x *= damp;
                 self.vel_y *= damp;
@@ -1321,13 +1447,13 @@ pub const BubbleGrid = struct {
             }
         }
 
-        if (self.pressed_orb == null and self.press_t <= 0.001 and @abs(self.press_vel) <= 0.001) {
+        if (!has_pressed and self.press_t <= 0.001 and @abs(self.press_vel) <= 0.001) {
             self.press_t = 0.0;
             self.press_vel = 0.0;
             self.ripple_orb = null;
         }
 
-        if (!self.dragging) {
+        if (!is_dragging) {
             const speed = std.math.hypot(self.vel_x, self.vel_y);
             const pan_r = std.math.hypot(self.pan_x, self.pan_y);
             const press_converged = @abs(self.press_t - target_press) <= 0.001 and @abs(self.press_vel) <= 0.001;
@@ -1341,7 +1467,7 @@ pub const BubbleGrid = struct {
                 self.vel_y = 0.0;
                 self.press_t = target_press;
                 self.press_vel = 0.0;
-                if (self.pressed_orb == null) {
+                if (!has_pressed) {
                     self.ripple_orb = null;
                 }
                 self.settled = true;
