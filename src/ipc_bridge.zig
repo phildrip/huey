@@ -249,11 +249,10 @@ pub fn handleRequestJson(
     try writer.writeAll("{\"ok\":false,\"error\":\"unknown_cmd\"}\n");
 }
 
-fn validateUnixPath(path: [*:0]const u8) ![]const u8 {
-    const slice = std.mem.span(path);
-    if (slice.len == 0) return error.InvalidPath;
-    if (slice.len >= 108) return error.PathTooLong;
-    return slice;
+fn validateUnixPath(path: [:0]const u8) ![]const u8 {
+    if (path.len == 0 or std.mem.indexOfScalar(u8, path, 0) != null) return error.InvalidPath;
+    if (path.len >= 108) return error.PathTooLong;
+    return path;
 }
 
 fn initUnixAddr(path_slice: []const u8) struct { addr: linux.sockaddr.un, len: linux.socklen_t } {
@@ -339,7 +338,7 @@ pub const IpcServer = struct {
     allocator: std.mem.Allocator,
     clients: [MAX_CLIENTS]ClientSlot = @splat(.{}),
 
-    pub fn bind(allocator: std.mem.Allocator, path: [*:0]const u8) !IpcServer {
+    pub fn bind(allocator: std.mem.Allocator, path: [:0]const u8) !IpcServer {
         const path_slice = try validateUnixPath(path);
 
         var st: KernelStat = std.mem.zeroes(KernelStat);
@@ -590,7 +589,7 @@ pub const IpcServer = struct {
 /// `server_opt` for single-threaded tests, and returns the owned response slice.
 pub fn sendClientCommand(
     allocator: std.mem.Allocator,
-    path: [*:0]const u8,
+    path: [:0]const u8,
     cmd_line: []const u8,
     server_opt: ?*IpcServer,
     arena_opt: ?*core.LayoutArena,

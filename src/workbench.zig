@@ -194,7 +194,7 @@ pub const Workbench = struct {
         var path_z_buf: [4096]u8 = @splat(0);
         @memcpy(path_z_buf[0..path.len], path);
         path_z_buf[path.len] = 0;
-        const path_z: [*:0]const u8 = @ptrCast(&path_z_buf);
+        const path_z: [:0]const u8 = path_z_buf[0..path.len :0];
 
         var next_buf = try tokens.MmapTokenBuffer.open(path_z);
         var committed = false;

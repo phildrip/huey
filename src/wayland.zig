@@ -458,7 +458,7 @@ pub fn resolveSocketPath(
     xdg_runtime_dir: []const u8,
     wayland_display: []const u8,
     out_buf: []u8,
-) ![*:0]const u8 {
+) ![:0]const u8 {
     if (std.mem.indexOfScalar(u8, xdg_runtime_dir, 0) != null or
         std.mem.indexOfScalar(u8, wayland_display, 0) != null)
     {
@@ -474,7 +474,7 @@ pub fn resolveSocketPath(
         }
         @memcpy(out_buf[0..wayland_display.len], wayland_display);
         out_buf[wayland_display.len] = 0;
-        return @ptrCast(out_buf[0..wayland_display.len :0]);
+        return out_buf[0..wayland_display.len :0];
     }
 
     if (xdg_runtime_dir.len == 0) {
@@ -498,7 +498,7 @@ pub fn resolveSocketPath(
     @memcpy(out_buf[pos .. pos + wayland_display.len], wayland_display);
     pos += wayland_display.len;
     out_buf[pos] = 0;
-    return @ptrCast(out_buf[0..pos :0]);
+    return out_buf[0..pos :0];
 }
 
 /// Pure-Zig Wayland wire client supporting `wl_surface`, `xdg_shell`,
@@ -537,9 +537,9 @@ pub const WaylandClient = struct {
     disconnected: bool = false,
     peer_eof: bool = false,
 
-    pub fn connect(allocator: std.mem.Allocator, socket_path: [*:0]const u8) !WaylandClient {
-        const path_slice = std.mem.span(socket_path);
-        if (path_slice.len == 0) return error.InvalidSocketPath;
+    pub fn connect(allocator: std.mem.Allocator, socket_path: [:0]const u8) !WaylandClient {
+        const path_slice = socket_path;
+        if (path_slice.len == 0 or std.mem.indexOfScalar(u8, path_slice, 0) != null) return error.InvalidSocketPath;
         if (path_slice.len >= 108) return error.PathTooLong;
 
         const sock_rc = linux.socket(

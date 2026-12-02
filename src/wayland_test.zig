@@ -602,9 +602,8 @@ test "C3 & C4: double deinit is idempotent and connect() cleans up fd cleanly on
 
     // Real AF_UNIX listening socket connect() roundtrip
     var path_buf: [108]u8 = @splat(0);
-    const sock_path = try std.fmt.bufPrint(&path_buf, "/tmp/ziggui-wl-conn-{d}.sock", .{linux.getpid()});
-    path_buf[sock_path.len] = 0;
-    const sock_path_z: [*:0]const u8 = @ptrCast(path_buf[0..sock_path.len :0]);
+    const sock_path_z = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui-wl-conn-{d}.sock", .{linux.getpid()}, 0);
+    const sock_path: []const u8 = sock_path_z;
     _ = linux.unlink(sock_path_z);
     defer _ = linux.unlink(sock_path_z);
 
@@ -903,7 +902,7 @@ test "M11-M13 & L15: surface pre-validation, output sanitization, socket path va
         try std.testing.expectError(error.InvalidPath, wl.resolveSocketPath("/run/user", "wayland\x00-0", &path_buf));
 
         const abs = try wl.resolveSocketPath("", "/tmp/wayland-custom-0", &path_buf);
-        try std.testing.expectEqualStrings("/tmp/wayland-custom-0", std.mem.span(abs));
+        try std.testing.expectEqualStrings("/tmp/wayland-custom-0", abs);
 
         var long_dir: [110]u8 = @splat(0);
         @memset(&long_dir, 'd');
@@ -930,4 +929,15 @@ test "M11-M13 & L15: surface pre-validation, output sanitization, socket path va
         defer ep.deinit();
         try std.testing.expectError(error.InvalidArgument, ep.wait(-2));
     }
+}
+
+test "WaylandClient.connect rejects embedded and leading NUL socket paths" {
+    try std.testing.expectError(
+        error.InvalidSocketPath,
+        wl.WaylandClient.connect(std.testing.allocator, "\x00abstract"),
+    );
+    try std.testing.expectError(
+        error.InvalidSocketPath,
+        wl.WaylandClient.connect(std.testing.allocator, "/tmp/foo\x00bar"),
+    );
 }

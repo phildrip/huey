@@ -60,7 +60,7 @@ test "AndroidBridge: references native bridge methods and returns false on host"
 
     if (comptime !ap.is_android) {
         var dummy: u8 = 0;
-        const ptr: *anyopaque = @ptrCast(&dummy);
+        const ptr: *anyopaque = &dummy;
         keep_fn(ptr, true);
         show_fn(ptr);
         hide_fn(ptr);

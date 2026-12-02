@@ -70,7 +70,7 @@ test "Workbench: mmap token file hot-reload updates generation and re-renders" {
 
     var tbl = tokens.TokenTable.nordDefault();
     tbl.version = 1;
-    try tokens.writeTokenFile(tmp_path.ptr, &tbl);
+    try tokens.writeTokenFile(tmp_path, &tbl);
 
     var wb = try workbench.Workbench.init(alloc, 640, 480);
     defer wb.deinit();
@@ -82,7 +82,7 @@ test "Workbench: mmap token file hot-reload updates generation and re-renders" {
     // Hot-update token file on disk
     tbl.version = 2;
     tbl.accent_primary = tokens.OklabColor.fromSrgbHex(0xA3BE8C);
-    try tokens.writeTokenFile(tmp_path.ptr, &tbl);
+    try tokens.writeTokenFile(tmp_path, &tbl);
 
     const reloaded = try wb.pollTokenReload();
     try std.testing.expect(reloaded);
@@ -249,7 +249,7 @@ test "Workbench: double pollTokenReload, error atomicity, embedded NUL path, and
 
     var tbl = tokens.TokenTable.nordDefault();
     tbl.version = 1;
-    try tokens.writeTokenFile(tmp_path.ptr, &tbl);
+    try tokens.writeTokenFile(tmp_path, &tbl);
 
     var wb = try workbench.Workbench.init(alloc, 640, 480);
     defer wb.deinit();
@@ -282,7 +282,7 @@ test "Workbench: double pollTokenReload, error atomicity, embedded NUL path, and
     // Update token file on disk and verify pollTokenReload returns true once, then false, and updates quads
     tbl.version = 2;
     tbl.accent_primary = tokens.OklabColor.fromSrgbHex(0xBF616A);
-    try tokens.writeTokenFile(tmp_path.ptr, &tbl);
+    try tokens.writeTokenFile(tmp_path, &tbl);
 
     try std.testing.expect(try wb.pollTokenReload());
     try std.testing.expect(!try wb.pollTokenReload());
@@ -305,7 +305,7 @@ test "Workbench: OOM atomicity on loadSceneJson, attachTokenFile, pollTokenReloa
 
     var tbl = tokens.TokenTable.nordDefault();
     tbl.version = 1;
-    try tokens.writeTokenFile(tmp_path.ptr, &tbl);
+    try tokens.writeTokenFile(tmp_path, &tbl);
 
     var wb = try workbench.Workbench.init(alloc, 640, 480);
     defer wb.deinit();
@@ -335,7 +335,7 @@ test "Workbench: OOM atomicity on loadSceneJson, attachTokenFile, pollTokenReloa
     // Trigger OOM during pollTokenReload rebuild: retry on next poll succeeds and updates scene
     tbl.version = 2;
     tbl.accent_primary = tokens.OklabColor.fromSrgbHex(0xA3BE8C);
-    try tokens.writeTokenFile(tmp_path.ptr, &tbl);
+    try tokens.writeTokenFile(tmp_path, &tbl);
 
     failing.fail_index = failing.alloc_index + 1;
     try std.testing.expectError(error.OutOfMemory, wb.pollTokenReload());

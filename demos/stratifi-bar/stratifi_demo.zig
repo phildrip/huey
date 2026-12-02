@@ -773,12 +773,12 @@ fn fallbackToHeadless(
     out: *std.Io.Writer,
     shell: *StratifiShell,
     reason: []const u8,
-    sock_path: [*:0]const u8,
+    sock_path: [:0]const u8,
     err: anyerror,
 ) !void {
     try out.print(
         "{s} '{s}' ({s}); falling back to headless summary:\n",
-        .{ reason, std.mem.span(sock_path), @errorName(err) },
+        .{ reason, sock_path, @errorName(err) },
     );
     try printSummary(out, shell);
 }
@@ -871,12 +871,12 @@ pub fn main(init: std.process.Init) !void {
         };
         try out.print(
             "Connected to Wayland compositor '{s}' (layer_surface_id={d}); rendered summary:\n",
-            .{ std.mem.span(sock_path), bar_surf.layer_surface_id },
+            .{ sock_path, bar_surf.layer_surface_id },
         );
     } else {
         try out.print(
             "Connected to Wayland compositor '{s}' (zwlr_layer_shell_v1 unavailable); rendered summary:\n",
-            .{std.mem.span(sock_path)},
+            .{sock_path},
         );
     }
     try printSummary(out, &shell);

@@ -352,9 +352,8 @@ fn linuxFstatat(dirfd: i32, path: [*:0]const u8, st: *KernelStat, flags: u32) li
 var tmp_seq: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
 
 /// Computes checksum on a copy, validates it, and atomically writes to `path` via exclusive temp file + renameat.
-pub fn writeTokenFile(path: [*:0]const u8, table: *const TokenTable) !void {
-    const path_slice = std.mem.span(path);
-    if (path_slice.len == 0 or path_slice[path_slice.len - 1] == '/') {
+pub fn writeTokenFile(path: [:0]const u8, table: *const TokenTable) !void {
+    if (path.len == 0 or path[path.len - 1] == '/' or std.mem.indexOfScalar(u8, path, 0) != null) {
         return error.InvalidPath;
     }
 
@@ -367,18 +366,17 @@ pub fn writeTokenFile(path: [*:0]const u8, table: *const TokenTable) !void {
 
     const pid = linux.getpid();
     var tmp_buf: [4096]u8 = @splat(0);
-    var tmp_path: [*:0]const u8 = "";
+    var tmp_path: [:0]const u8 = "";
     var fd: i32 = -1;
     var attempts: usize = 0;
 
     while (true) : (attempts += 1) {
         if (attempts >= 128) return error.OpenFailed;
         const seq = tmp_seq.fetchAdd(1, .monotonic);
-        const tmp_slice = if (std.mem.lastIndexOfScalar(u8, path_slice, '/')) |idx| blk: {
-            const prefix = if (idx == 0) "" else path_slice[0..idx];
-            break :blk std.fmt.bufPrint(&tmp_buf, "{s}/.zgt.{d}.{d}\x00", .{ prefix, pid, seq }) catch return error.NameTooLong;
-        } else std.fmt.bufPrint(&tmp_buf, ".zgt.{d}.{d}\x00", .{ pid, seq }) catch return error.NameTooLong;
-        tmp_path = @ptrCast(tmp_slice.ptr);
+        tmp_path = if (std.mem.lastIndexOfScalar(u8, path, '/')) |idx| blk: {
+            const prefix = if (idx == 0) "" else path[0..idx];
+            break :blk std.fmt.bufPrintSentinel(&tmp_buf, "{s}/.zgt.{d}.{d}", .{ prefix, pid, seq }, 0) catch return error.NameTooLong;
+        } else std.fmt.bufPrintSentinel(&tmp_buf, ".zgt.{d}.{d}", .{ pid, seq }, 0) catch return error.NameTooLong;
 
         const rc = linux.openat(linux.AT.FDCWD, tmp_path, .{
             .ACCMODE = .WRONLY,
@@ -443,8 +441,8 @@ pub const MmapTokenBuffer = struct {
     path_len: usize = 0,
     active: TokenTable,
 
-    fn pathPtr(self: *const MmapTokenBuffer) [*:0]const u8 {
-        return @ptrCast(&self.path_buf);
+    fn pathSlice(self: *const MmapTokenBuffer) [:0]const u8 {
+        return self.path_buf[0..self.path_len :0];
     }
 
     fn preadTokenTable(fd: i32) !TokenTable {
@@ -469,7 +467,7 @@ pub const MmapTokenBuffer = struct {
         return candidate;
     }
 
-    fn openAndMap(path: [*:0]const u8) !struct {
+    fn openAndMap(path: [:0]const u8) !struct {
         fd: i32,
         mapped: [*]const u8,
         dev: u64,
@@ -530,9 +528,8 @@ pub const MmapTokenBuffer = struct {
     }
 
     /// Opens `path`, verifies regular file & size == `@sizeOf(TokenTable)`, snapshots via `pread`, and maps `MAP.SHARED`.
-    pub fn open(path: [*:0]const u8) !MmapTokenBuffer {
-        const path_slice = std.mem.span(path);
-        if (path_slice.len == 0 or path_slice.len >= 4096 or path_slice[path_slice.len - 1] == '/') {
+    pub fn open(path: [:0]const u8) !MmapTokenBuffer {
+        if (path.len == 0 or path.len >= 4096 or path[path.len - 1] == '/' or std.mem.indexOfScalar(u8, path, 0) != null) {
             return error.InvalidPath;
         }
 
@@ -542,11 +539,11 @@ pub const MmapTokenBuffer = struct {
             .mapped = res.mapped,
             .dev = res.dev,
             .ino = res.ino,
-            .path_len = path_slice.len,
+            .path_len = path.len,
             .active = res.table,
         };
-        @memcpy(buf.path_buf[0..path_slice.len], path_slice);
-        buf.path_buf[path_slice.len] = 0;
+        @memcpy(buf.path_buf[0..path.len], path);
+        buf.path_buf[path.len] = 0;
         return buf;
     }
 
@@ -572,7 +569,7 @@ pub const MmapTokenBuffer = struct {
         if (self.fd < 0 or self.mapped == null) return false;
 
         var path_st: KernelStat = std.mem.zeroes(KernelStat);
-        if (linuxFstatat(linux.AT.FDCWD, self.pathPtr(), &path_st, 0) != .SUCCESS) {
+        if (linuxFstatat(linux.AT.FDCWD, self.pathSlice(), &path_st, 0) != .SUCCESS) {
             return false;
         }
         if ((path_st.mode & linux.S.IFMT) != linux.S.IFREG or path_st.size != @sizeOf(TokenTable)) {
@@ -580,7 +577,7 @@ pub const MmapTokenBuffer = struct {
         }
 
         if (path_st.dev != self.dev or path_st.ino != self.ino) {
-            const next = openAndMap(self.pathPtr()) catch return false;
+            const next = openAndMap(self.pathSlice()) catch return false;
             if (self.mapped) |old_ptr| {
                 _ = linux.munmap(old_ptr, @sizeOf(TokenTable));
             }

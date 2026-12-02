@@ -127,7 +127,7 @@ test "SurfaceHost manages attached -> ambient -> exit ambient -> paused -> detac
 
     // Attach valid window & resize
     var dummy_window: u8 = 1;
-    host.onSurfaceCreated(@ptrCast(&dummy_window));
+    host.onSurfaceCreated(&dummy_window);
     try std.testing.expectEqual(wearos.SurfaceHostState.attached, host.state);
     try std.testing.expectEqual(@as(u64, 1), host.generation);
     try std.testing.expect(!host.canDraw()); // size not set yet
@@ -336,7 +336,7 @@ test "SurfaceHost handles paused/ambient interactions and window swap resets" {
     var win_a: u8 = 1;
     var win_b: u8 = 2;
 
-    host.onSurfaceCreated(@ptrCast(&win_a));
+    host.onSurfaceCreated(&win_a);
     host.onSurfaceChanged(454, 454);
     try std.testing.expect(host.canDraw());
 
@@ -358,7 +358,7 @@ test "SurfaceHost handles paused/ambient interactions and window swap resets" {
     try std.testing.expectEqual(wearos.SurfaceHostState.ambient, host.state);
 
     // Swapping to win_b resets width_px/height_px until onSurfaceChanged
-    host.onSurfaceCreated(@ptrCast(&win_b));
+    host.onSurfaceCreated(&win_b);
     try std.testing.expectEqual(@as(u32, 0), host.width_px);
     try std.testing.expectEqual(@as(u32, 0), host.height_px);
     try std.testing.expect(!host.canDraw());
@@ -367,7 +367,7 @@ test "SurfaceHost handles paused/ambient interactions and window swap resets" {
     host.onSurfaceChanged(454, 454);
     host.onExitAmbient();
     host.onPause();
-    host.onSurfaceCreated(@ptrCast(&win_a));
+    host.onSurfaceCreated(&win_a);
     try std.testing.expectEqual(wearos.SurfaceHostState.paused, host.state);
 }
 

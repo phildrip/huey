@@ -236,8 +236,8 @@ test "IpcServer handles split slowloris framing, rejects EOF without newline, an
 
     // Helper: raw non-blocking AF_UNIX client connect
     const connectRaw = struct {
-        fn call(sock_path: [*:0]const u8) !i32 {
-            const pslice = std.mem.span(sock_path);
+        fn call(sock_path: [:0]const u8) !i32 {
+            const pslice = sock_path;
             const rc = linux.socket(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.NONBLOCK | linux.SOCK.CLOEXEC, 0);
             try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
             const fd: i32 = @intCast(rc);
@@ -377,4 +377,17 @@ test "IpcServer.bind refuses to unlink regular files and enforces CRLF / MAX_REQ
     const over_resp = try ipc.sendClientCommand(std.testing.allocator, sock_path, &no_nl_over, &server, &arena, &fm, &tree);
     defer std.testing.allocator.free(over_resp);
     try std.testing.expect(std.mem.indexOf(u8, over_resp, "request_too_large") != null);
+}
+
+test "IpcServer.bind and sendClientCommand reject embedded and leading NUL paths" {
+    try std.testing.expectError(error.InvalidPath, ipc.IpcServer.bind(std.testing.allocator, "\x00abstract"));
+    try std.testing.expectError(error.InvalidPath, ipc.IpcServer.bind(std.testing.allocator, "/tmp/foo\x00bar"));
+    try std.testing.expectError(
+        error.InvalidPath,
+        ipc.sendClientCommand(std.testing.allocator, "\x00abstract", "{}\n", null, null, null, null),
+    );
+    try std.testing.expectError(
+        error.InvalidPath,
+        ipc.sendClientCommand(std.testing.allocator, "/tmp/foo\x00bar", "{}\n", null, null, null, null),
+    );
 }

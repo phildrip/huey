@@ -2,10 +2,9 @@ const std = @import("std");
 const core = @import("core.zig");
 const tokens = @import("tokens.zig");
 
-fn makePidPath(buf: *[128]u8, suffix: []const u8) [*:0]const u8 {
+fn makePidPath(buf: *[128]u8, suffix: []const u8) [:0]const u8 {
     const pid = std.os.linux.getpid();
-    const s = std.fmt.bufPrint(buf, "/tmp/ziggui_tokens_{d}_{s}.bin\x00", .{ pid, suffix }) catch unreachable;
-    return @ptrCast(s.ptr);
+    return std.fmt.bufPrintSentinel(buf, "/tmp/ziggui_tokens_{d}_{s}.bin", .{ pid, suffix }, 0) catch unreachable;
 }
 
 test "TokenTable compiles Oklab tokens, resolves scoped pseudostates, and packs into 32-bit IDs" {
@@ -47,7 +46,7 @@ test "MmapTokenBuffer hot-reloads updated token tables from disk with magic/vers
     try std.testing.expect(!buf.pollReload()); // unchanged on second poll
 }
 
-fn writeRawBytes(path: [*:0]const u8, bytes: []const u8) !void {
+fn writeRawBytes(path: [:0]const u8, bytes: []const u8) !void {
     const linux = std.os.linux;
     const fd_rc = linux.openat(
         linux.AT.FDCWD,
@@ -237,4 +236,12 @@ test "MmapTokenBuffer double close is safe" {
     buf.close();
     buf.close();
     try std.testing.expect(!buf.pollReload());
+}
+
+test "writeTokenFile and MmapTokenBuffer.open reject embedded and leading NUL paths" {
+    const t = tokens.TokenTable.nordDefault();
+    try std.testing.expectError(error.InvalidPath, tokens.writeTokenFile("\x00abstract", &t));
+    try std.testing.expectError(error.InvalidPath, tokens.writeTokenFile("/tmp/foo\x00bar", &t));
+    try std.testing.expectError(error.InvalidPath, tokens.MmapTokenBuffer.open("\x00abstract"));
+    try std.testing.expectError(error.InvalidPath, tokens.MmapTokenBuffer.open("/tmp/foo\x00bar"));
 }

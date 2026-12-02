@@ -408,37 +408,27 @@ pub const TextEditor = struct {
         if (!std.unicode.utf8ValidateSlice(str)) return error.InvalidUtf8;
         if (str.len == 0 and !self.hasSelection()) return;
 
-        const snap_text = try self.allocator.dupe(u8, self.buf.items);
-        errdefer self.allocator.free(snap_text);
-        if (self.undo_stack.items.len < MAX_UNDO) {
-            try self.undo_stack.ensureUnusedCapacity(self.allocator, 1);
-        }
-
-        // Re-slice `str` into `snap_text` when it aliases `self.buf.items`.
-        var safe_str = str;
-        if (str.len > 0 and self.buf.items.len > 0) {
-            const buf_start = @intFromPtr(self.buf.items.ptr);
-            const buf_end = buf_start + self.buf.items.len;
-            const str_start = @intFromPtr(str.ptr);
-            const str_end = str_start + str.len;
-            if (str_start >= buf_start and str_end <= buf_end) {
-                const offset = str_start - buf_start;
-                safe_str = snap_text[offset .. offset + str.len];
-            }
-        }
-
+        const str_len = str.len;
         const range = self.selectionRange();
         const sel_len = range[1] - range[0];
-        try self.buf.replaceRange(self.allocator, range[0], sel_len, safe_str);
 
-        pushPreparedSnapshot(self.allocator, &self.undo_stack, .{
-            .text = snap_text,
-            .cursor = self.cursor,
-            .anchor = self.anchor,
-        });
+        if (str_len > 0) {
+            // Dupe `str` before mutating `self.buf` so self-aliasing slices (e.g. `ed.text()`) stay valid.
+            const str_copy = try self.allocator.dupe(u8, str);
+            defer self.allocator.free(str_copy);
+            try self.pushUndoUnbounded();
+            errdefer self.popUndo();
+            try self.buf.replaceRange(self.allocator, range[0], sel_len, str_copy);
+        } else {
+            try self.pushUndoUnbounded();
+            errdefer self.popUndo();
+            try self.buf.replaceRange(self.allocator, range[0], sel_len, &.{});
+        }
+
+        trimUndoStack(self.allocator, &self.undo_stack);
         clearStack(self.allocator, &self.redo_stack);
 
-        const new_pos = range[0] + safe_str.len;
+        const new_pos = range[0] + str_len;
         self.cursor = new_pos;
         self.anchor = new_pos;
     }
@@ -553,6 +543,25 @@ pub const TextEditor = struct {
         };
     }
 
+    fn pushUndoUnbounded(self: *TextEditor) !void {
+        try self.undo_stack.ensureUnusedCapacity(self.allocator, 1);
+        const snap = try makeSnapshot(self.allocator, self.buf.items, self.cursor, self.anchor);
+        self.undo_stack.appendAssumeCapacity(snap);
+    }
+
+    fn popUndo(self: *TextEditor) void {
+        if (self.undo_stack.pop()) |undone| {
+            self.allocator.free(undone.text);
+        }
+    }
+
+    fn trimUndoStack(allocator: std.mem.Allocator, stack: *std.ArrayList(Snapshot)) void {
+        while (stack.items.len > MAX_UNDO) {
+            const oldest = stack.orderedRemove(0);
+            allocator.free(oldest.text);
+        }
+    }
+
     fn saveUndo(self: *TextEditor) !void {
         if (self.undo_stack.items.len < MAX_UNDO) {
             try self.undo_stack.ensureUnusedCapacity(self.allocator, 1);
@@ -583,7 +592,8 @@ pub const TextEditor = struct {
     ) !bool {
         if (from.items.len == 0) return false;
 
-        const target = from.items[from.items.len - 1];
+        const last_idx = from.items.len - 1;
+        const target = from.items[last_idx];
         if (to.items.len < MAX_UNDO) {
             try to.ensureUnusedCapacity(allocator, 1);
         }

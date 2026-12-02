@@ -775,7 +775,7 @@ test "android_platform: full keycode, haptic, state, and host no-op bridge cover
 
     if (comptime !is_android) {
         var dummy: u8 = 0;
-        const ptr: *anyopaque = @ptrCast(&dummy);
+        const ptr: *anyopaque = &dummy;
         keep_fn(ptr, true);
         keep_fn(ptr, false);
         show_fn(ptr);

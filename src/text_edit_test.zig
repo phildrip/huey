@@ -317,3 +317,82 @@ test "TextEditor backspace and deleteForward are OOM-atomic and undo/redo restor
     try std.testing.expectEqual(@as(usize, 6), ed.cursor);
     try std.testing.expectEqual(@as(usize, 6), ed.anchor);
 }
+
+test "TextEditor insert OOM rollback at MAX_UNDO and self-aliasing replaceRange OOM preserves state with zero leaks" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var ed = te.TextEditor.init(failing.allocator());
+    defer ed.deinit();
+
+    // Fill undo_stack to MAX_UNDO
+    for (0..te.MAX_UNDO) |_| {
+        try ed.insert("x");
+    }
+    ed.moveLeft(true); // anchor = 64, cursor = 63, selection = "x"
+    try std.testing.expectEqual(te.MAX_UNDO, ed.undo_stack.items.len);
+
+    const expected_init: [te.MAX_UNDO]u8 = @splat('x');
+    const expected_last_undo: [te.MAX_UNDO - 1]u8 = @splat('x');
+    const payload: [256]u8 = @splat('Y');
+
+    // 1. Direct insert at MAX_UNDO: fail each allocation in turn (dupe, pushUndoUnbounded, replaceRange)
+    var direct_ooms: usize = 0;
+    var direct_succeeded = false;
+    var offset: usize = 0;
+    while (offset < 16) : (offset += 1) {
+        failing.fail_index = failing.alloc_index + offset;
+        if (ed.insert(&payload)) |_| {
+            direct_succeeded = true;
+            break;
+        } else |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            direct_ooms += 1;
+            try std.testing.expectEqualStrings(&expected_init, ed.text());
+            try std.testing.expectEqual(@as(usize, te.MAX_UNDO - 1), ed.cursor);
+            try std.testing.expectEqual(@as(usize, te.MAX_UNDO), ed.anchor);
+            try std.testing.expectEqual(te.MAX_UNDO, ed.undo_stack.items.len);
+            try std.testing.expectEqualStrings(&expected_last_undo, ed.undo_stack.items[te.MAX_UNDO - 1].text);
+        }
+    }
+    try std.testing.expect(direct_succeeded);
+    try std.testing.expect(direct_ooms >= 3);
+
+    failing.fail_index = std.math.maxInt(usize);
+    const after_direct_len = (te.MAX_UNDO - 1) + payload.len;
+    try std.testing.expectEqual(after_direct_len, ed.text().len);
+    try std.testing.expectEqual(after_direct_len, ed.cursor);
+    try std.testing.expectEqual(after_direct_len, ed.anchor);
+    try std.testing.expectEqual(te.MAX_UNDO, ed.undo_stack.items.len);
+
+    // Snapshot pre-alias state to compare against during OOM rollback
+    const pre_alias_text = try std.testing.allocator.dupe(u8, ed.text());
+    defer std.testing.allocator.free(pre_alias_text);
+    const pre_alias_last_undo = try std.testing.allocator.dupe(u8, ed.undo_stack.items[te.MAX_UNDO - 1].text);
+    defer std.testing.allocator.free(pre_alias_last_undo);
+
+    // 2. Self-aliasing insert(ed.text()) OOM across dupe, pushUndoUnbounded, and replaceRange
+    var alias_ooms: usize = 0;
+    var alias_succeeded = false;
+    offset = 0;
+    while (offset < 16) : (offset += 1) {
+        failing.fail_index = failing.alloc_index + offset;
+        if (ed.insert(ed.text())) |_| {
+            alias_succeeded = true;
+            break;
+        } else |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            alias_ooms += 1;
+            try std.testing.expectEqualStrings(pre_alias_text, ed.text());
+            try std.testing.expectEqual(after_direct_len, ed.cursor);
+            try std.testing.expectEqual(after_direct_len, ed.anchor);
+            try std.testing.expectEqual(te.MAX_UNDO, ed.undo_stack.items.len);
+            try std.testing.expectEqualStrings(pre_alias_last_undo, ed.undo_stack.items[te.MAX_UNDO - 1].text);
+        }
+    }
+    try std.testing.expect(alias_succeeded);
+    try std.testing.expect(alias_ooms >= 3);
+
+    failing.fail_index = std.math.maxInt(usize);
+    try std.testing.expectEqual(after_direct_len * 2, ed.text().len);
+    try std.testing.expect(try ed.undo());
+    try std.testing.expectEqualStrings(pre_alias_text, ed.text());
+}
