@@ -3,6 +3,10 @@ const std = @import("std");
 /// Maximum number of undo snapshots retained by `TextEditor`.
 pub const MAX_UNDO: usize = 64;
 
+comptime {
+    std.debug.assert(MAX_UNDO > 0);
+}
+
 const ZWJ: u21 = 0x200D;
 const ZWNJ: u21 = 0x200C;
 const REPLACEMENT_CHAR: u21 = 0xFFFD;
@@ -371,8 +375,8 @@ pub const TextEditor = struct {
     }
 
     pub fn deinit(self: *TextEditor) void {
-        self.clearStack(&self.undo_stack);
-        self.clearStack(&self.redo_stack);
+        clearStack(self.allocator, &self.undo_stack);
+        clearStack(self.allocator, &self.redo_stack);
         self.undo_stack.deinit(self.allocator);
         self.redo_stack.deinit(self.allocator);
         self.buf.deinit(self.allocator);
@@ -427,12 +431,12 @@ pub const TextEditor = struct {
         const sel_len = range[1] - range[0];
         try self.buf.replaceRange(self.allocator, range[0], sel_len, safe_str);
 
-        self.pushPreparedSnapshot(&self.undo_stack, .{
+        pushPreparedSnapshot(self.allocator, &self.undo_stack, .{
             .text = snap_text,
             .cursor = self.cursor,
             .anchor = self.anchor,
         });
-        self.clearStack(&self.redo_stack);
+        clearStack(self.allocator, &self.redo_stack);
 
         const new_pos = range[0] + safe_str.len;
         self.cursor = new_pos;
@@ -513,19 +517,19 @@ pub const TextEditor = struct {
     /// Restores the previous snapshot (text, cursor, anchor) and pushes the current
     /// state onto the redo stack. Returns `false` when the undo stack is empty.
     pub fn undo(self: *TextEditor) !bool {
-        return self.transferSnapshot(&self.undo_stack, &self.redo_stack);
+        return transferSnapshot(self.allocator, &self.buf, &self.cursor, &self.anchor, &self.undo_stack, &self.redo_stack);
     }
 
     /// Re-applies the next snapshot (text, cursor, anchor) from the redo stack
     /// and pushes the current state onto the undo stack. Returns `false` when empty.
     pub fn redo(self: *TextEditor) !bool {
-        return self.transferSnapshot(&self.redo_stack, &self.undo_stack);
+        return transferSnapshot(self.allocator, &self.buf, &self.cursor, &self.anchor, &self.redo_stack, &self.undo_stack);
     }
 
     fn deleteByteRange(self: *TextEditor, start: usize, end: usize) !void {
         if (end <= start) return;
         try self.saveUndo();
-        self.clearStack(&self.redo_stack);
+        clearStack(self.allocator, &self.redo_stack);
 
         const del_len = end - start;
         const tail_len = self.buf.items.len - end;
@@ -541,61 +545,65 @@ pub const TextEditor = struct {
         self.anchor = start;
     }
 
+    fn makeSnapshot(allocator: std.mem.Allocator, src: []const u8, cursor: usize, anchor: usize) !Snapshot {
+        return .{
+            .text = try allocator.dupe(u8, src),
+            .cursor = cursor,
+            .anchor = anchor,
+        };
+    }
+
     fn saveUndo(self: *TextEditor) !void {
-        const snap_text = try self.allocator.dupe(u8, self.buf.items);
-        errdefer self.allocator.free(snap_text);
         if (self.undo_stack.items.len < MAX_UNDO) {
             try self.undo_stack.ensureUnusedCapacity(self.allocator, 1);
         }
-        self.pushPreparedSnapshot(&self.undo_stack, .{
-            .text = snap_text,
-            .cursor = self.cursor,
-            .anchor = self.anchor,
-        });
+        const snap = try makeSnapshot(self.allocator, self.buf.items, self.cursor, self.anchor);
+        pushPreparedSnapshot(self.allocator, &self.undo_stack, snap);
     }
 
-    fn pushPreparedSnapshot(self: *TextEditor, stack: *std.ArrayList(Snapshot), snap: Snapshot) void {
+    fn pushPreparedSnapshot(
+        allocator: std.mem.Allocator,
+        stack: *std.ArrayList(Snapshot),
+        snap: Snapshot,
+    ) void {
         if (stack.items.len >= MAX_UNDO) {
             const oldest = stack.orderedRemove(0);
-            self.allocator.free(oldest.text);
+            allocator.free(oldest.text);
         }
         stack.appendAssumeCapacity(snap);
     }
 
     fn transferSnapshot(
-        self: *TextEditor,
+        allocator: std.mem.Allocator,
+        buf: *std.ArrayList(u8),
+        cursor: *usize,
+        anchor: *usize,
         from: *std.ArrayList(Snapshot),
         to: *std.ArrayList(Snapshot),
     ) !bool {
         if (from.items.len == 0) return false;
 
         const target = from.items[from.items.len - 1];
-        const saved_text = try self.allocator.dupe(u8, self.buf.items);
-        errdefer self.allocator.free(saved_text);
-
         if (to.items.len < MAX_UNDO) {
-            try to.ensureUnusedCapacity(self.allocator, 1);
+            try to.ensureUnusedCapacity(allocator, 1);
         }
-        try self.buf.ensureTotalCapacity(self.allocator, target.text.len);
+        try buf.ensureTotalCapacity(allocator, target.text.len);
+        const snap = try makeSnapshot(allocator, buf.items, cursor.*, anchor.*);
 
         _ = from.pop();
-        self.pushPreparedSnapshot(to, .{
-            .text = saved_text,
-            .cursor = self.cursor,
-            .anchor = self.anchor,
-        });
+        pushPreparedSnapshot(allocator, to, snap);
 
-        self.buf.clearRetainingCapacity();
-        self.buf.appendSliceAssumeCapacity(target.text);
-        self.cursor = target.cursor;
-        self.anchor = target.anchor;
-        self.allocator.free(target.text);
+        buf.clearRetainingCapacity();
+        buf.appendSliceAssumeCapacity(target.text);
+        cursor.* = target.cursor;
+        anchor.* = target.anchor;
+        allocator.free(target.text);
         return true;
     }
 
-    fn clearStack(self: *TextEditor, stack: *std.ArrayList(Snapshot)) void {
+    fn clearStack(allocator: std.mem.Allocator, stack: *std.ArrayList(Snapshot)) void {
         for (stack.items) |snap| {
-            self.allocator.free(snap.text);
+            allocator.free(snap.text);
         }
         stack.clearRetainingCapacity();
     }

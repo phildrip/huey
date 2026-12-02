@@ -156,7 +156,7 @@ pub fn resolveTokenColor(table: *const tokens.TokenTable, name: []const u8) ?cor
     return null;
 }
 
-fn parseNodeMeta(obj: std.json.ObjectMap) LoadError!NodeMeta {
+fn parseNodeMeta(obj: *const std.json.ObjectMap) LoadError!NodeMeta {
     const type_val = obj.get("type") orelse return error.MissingType;
     const type_str = switch (type_val) {
         .string => |s| s,
@@ -165,9 +165,8 @@ fn parseNodeMeta(obj: std.json.ObjectMap) LoadError!NodeMeta {
     return node_type_map.get(type_str) orelse error.UnknownNodeType;
 }
 
-fn readOptionalString(
-    string_allocator: ?std.mem.Allocator,
-    obj: std.json.ObjectMap,
+fn readOptionalStringSlice(
+    obj: *const std.json.ObjectMap,
     key: []const u8,
 ) LoadError![]const u8 {
     const val = obj.get(key) orelse return "";
@@ -176,14 +175,21 @@ fn readOptionalString(
         else => return error.InvalidFieldType,
     };
     if (s.len > MAX_STRING_LEN) return error.InvalidFieldType;
-    if (s.len == 0) return "";
-    if (string_allocator) |alloc| {
-        return try alloc.dupe(u8, s);
-    }
-    return "";
+    return s;
 }
 
-fn getOptionalBool(obj: std.json.ObjectMap, key: []const u8, default: bool) LoadError!bool {
+fn dupeOptionalString(
+    string_allocator: ?std.mem.Allocator,
+    raw: []const u8,
+) LoadError!?[]const u8 {
+    if (raw.len == 0) return null;
+    if (string_allocator) |alloc| {
+        return try alloc.dupe(u8, raw);
+    }
+    return null;
+}
+
+fn getOptionalBool(obj: *const std.json.ObjectMap, key: []const u8, default: bool) LoadError!bool {
     const val = obj.get(key) orelse return default;
     return switch (val) {
         .bool => |b| b,
@@ -191,7 +197,7 @@ fn getOptionalBool(obj: std.json.ObjectMap, key: []const u8, default: bool) Load
     };
 }
 
-fn getOptionalFloat(obj: std.json.ObjectMap, key: []const u8, default: f32) LoadError!f32 {
+fn getOptionalFloat(obj: *const std.json.ObjectMap, key: []const u8, default: f32) LoadError!f32 {
     const val = obj.get(key) orelse return default;
     return switch (val) {
         .float => |f| blk: {
@@ -211,7 +217,7 @@ fn getOptionalFloat(obj: std.json.ObjectMap, key: []const u8, default: f32) Load
 }
 
 fn getOptionalBoundedU16(
-    obj: std.json.ObjectMap,
+    obj: *const std.json.ObjectMap,
     key: []const u8,
     default: u16,
     min_val: u16,
@@ -236,7 +242,7 @@ fn getOptionalBoundedU16(
 
 fn getOptionalColor(
     table: *const tokens.TokenTable,
-    obj: std.json.ObjectMap,
+    obj: *const std.json.ObjectMap,
     key: []const u8,
     default: core.Color,
 ) LoadError!core.Color {
@@ -251,7 +257,7 @@ fn getOptionalColor(
 fn getOptionalMapped(
     comptime T: type,
     map: std.StaticStringMap(T),
-    obj: std.json.ObjectMap,
+    obj: *const std.json.ObjectMap,
     key: []const u8,
     default: T,
 ) LoadError!T {
@@ -265,11 +271,11 @@ fn getOptionalMapped(
 
 const ParsedNode = struct {
     desc: core.NodeDesc,
-    children: ?std.json.Array,
+    children: ?*const std.json.Array,
 };
 
 fn parseNode(
-    obj: std.json.ObjectMap,
+    obj: *const std.json.ObjectMap,
     table: *const tokens.TokenTable,
     string_allocator: ?std.mem.Allocator,
 ) LoadError!ParsedNode {
@@ -284,12 +290,23 @@ fn parseNode(
 
     const default_fill = if (meta.is_container) core.Nord.transparent else resolved.fill;
 
+    const test_id_raw = try readOptionalStringSlice(obj, "id");
+    const label_raw = try readOptionalStringSlice(obj, "label");
+    const sublabel_raw = try readOptionalStringSlice(obj, "sublabel");
+
+    const test_id_owned = try dupeOptionalString(string_allocator, test_id_raw);
+    errdefer if (test_id_owned) |s| string_allocator.?.free(s);
+    const label_owned = try dupeOptionalString(string_allocator, label_raw);
+    errdefer if (label_owned) |s| string_allocator.?.free(s);
+    const sublabel_owned = try dupeOptionalString(string_allocator, sublabel_raw);
+    errdefer if (sublabel_owned) |s| string_allocator.?.free(s);
+
     const desc = core.NodeDesc{
         .kind = meta.kind,
         .role = meta.role,
-        .test_id = try readOptionalString(string_allocator, obj, "id"),
-        .label = try readOptionalString(string_allocator, obj, "label"),
-        .sublabel = try readOptionalString(string_allocator, obj, "sublabel"),
+        .test_id = test_id_owned orelse "",
+        .label = label_owned orelse "",
+        .sublabel = sublabel_owned orelse "",
         .font_size = try getOptionalFloat(obj, "font_size", 16.0),
         .text_color = try getOptionalColor(table, obj, "text_color", resolved.text),
         .width = try getOptionalFloat(obj, "width", 0.0),
@@ -321,10 +338,10 @@ fn parseNode(
         .clip_children = try getOptionalBool(obj, "clip_children", false),
     };
 
-    var children: ?std.json.Array = null;
-    if (obj.get("children")) |children_val| {
-        const arr = switch (children_val) {
-            .array => |a| a,
+    var children: ?*const std.json.Array = null;
+    if (obj.getPtr("children")) |children_val| {
+        const arr = switch (children_val.*) {
+            .array => |*a| a,
             else => return error.InvalidFieldType,
         };
         if (!meta.allows_children and arr.items.len > 0) {
@@ -340,7 +357,7 @@ fn parseNode(
 }
 
 fn validateNodeTree(
-    obj: std.json.ObjectMap,
+    obj: *const std.json.ObjectMap,
     table: *const tokens.TokenTable,
     depth: usize,
     node_count: *usize,
@@ -352,9 +369,10 @@ fn validateNodeTree(
     node_count.* += 1;
 
     if (parsed.children) |arr| {
-        for (arr.items) |child_val| {
-            const child_obj = switch (child_val) {
-                .object => |co| co,
+        var i: usize = 0;
+        while (i < arr.items.len) : (i += 1) {
+            const child_obj = switch (arr.items[i]) {
+                .object => |*co| co,
                 else => return error.ExpectedObject,
             };
             try validateNodeTree(child_obj, table, depth + 1, node_count);
@@ -366,22 +384,31 @@ fn populateNode(
     string_allocator: std.mem.Allocator,
     arena: *core.LayoutArena,
     table: *const tokens.TokenTable,
-    obj: std.json.ObjectMap,
+    obj: *const std.json.ObjectMap,
     parent_id: ?core.NodeId,
     node_count: *usize,
 ) LoadError!core.NodeId {
-    const parsed = try parseNode(obj, table, string_allocator);
+    const children, const node_id = blk: {
+        const parsed = try parseNode(obj, table, string_allocator);
+        errdefer {
+            if (parsed.desc.sublabel.len > 0) string_allocator.free(parsed.desc.sublabel);
+            if (parsed.desc.label.len > 0) string_allocator.free(parsed.desc.label);
+            if (parsed.desc.test_id.len > 0) string_allocator.free(parsed.desc.test_id);
+        }
 
-    const node_id = if (parent_id) |pid|
-        try arena.addChild(pid, parsed.desc)
-    else
-        try arena.addNode(parsed.desc);
+        const nid = if (parent_id) |pid|
+            try arena.addChild(pid, parsed.desc)
+        else
+            try arena.addNode(parsed.desc);
+        break :blk .{ parsed.children, nid };
+    };
     node_count.* += 1;
 
-    if (parsed.children) |arr| {
-        for (arr.items) |child_val| {
-            const child_obj = switch (child_val) {
-                .object => |co| co,
+    if (children) |arr| {
+        var i: usize = 0;
+        while (i < arr.items.len) : (i += 1) {
+            const child_obj = switch (arr.items[i]) {
+                .object => |*co| co,
                 else => return error.ExpectedObject,
             };
             _ = try populateNode(
@@ -423,7 +450,7 @@ pub fn loadJsonIntoArena(
     defer parsed.deinit();
 
     const root_obj = switch (parsed.value) {
-        .object => |obj| obj,
+        .object => |*obj| obj,
         else => return error.ExpectedObject,
     };
 

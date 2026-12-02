@@ -191,10 +191,13 @@ test "Declarative JSON loader supports grid, col_span, justify, flex_wrap, #RRGG
     const table = tokens.TokenTable.nordDefault();
 
     // Heap-allocate json_src and free immediately after loading to verify strings are copied to string_allocator.
-    const owned_json = try std.testing.allocator.dupe(u8, json_src);
-    const res = try decl.loadJsonIntoArena(std.testing.allocator, str_arena.allocator(), &arena, &table, owned_json);
-    @memset(owned_json, 'x');
-    std.testing.allocator.free(owned_json);
+    const res = blk: {
+        const owned_json = try std.testing.allocator.dupe(u8, json_src);
+        defer std.testing.allocator.free(owned_json);
+        const loaded = try decl.loadJsonIntoArena(std.testing.allocator, str_arena.allocator(), &arena, &table, owned_json);
+        @memset(owned_json, 'x');
+        break :blk loaded;
+    };
 
     try std.testing.expectEqual(@as(usize, 7), res.node_count);
 
@@ -475,4 +478,146 @@ test "Declarative JSON loader enforces MAX_NODES limit" {
     ));
     try std.testing.expect(arena.getRoot() == null);
     try std.testing.expectEqual(@as(usize, 0), arena.nodes.len);
+}
+
+test "parseNode frees previously duped strings on error without leaking" {
+    var arena = core.LayoutArena.init(std.testing.allocator);
+    defer arena.deinit();
+    const table = tokens.TokenTable.nordDefault();
+
+    // Fails during validateNodeTree (string_allocator is null there), leaving arena
+    // and string_allocator untouched before populateNode runs.
+    const invalid_type_json =
+        \\{
+        \\  "type": "card",
+        \\  "id": "leak_check_id",
+        \\  "label": "leak_check_label",
+        \\  "sublabel": "leak_check_sublabel",
+        \\  "width": "not_a_number"
+        \\}
+    ;
+    try std.testing.expectError(error.InvalidFieldType, decl.loadJsonIntoArena(
+        std.testing.allocator,
+        std.testing.allocator,
+        &arena,
+        &table,
+        invalid_type_json,
+    ));
+
+    // Force OOM on the 2nd string dup inside parseNode (after id succeeds, label OOMs)
+    // and on the 3rd string dup (after id and label succeed, sublabel OOMs).
+    const valid_json =
+        \\{
+        \\  "type": "card",
+        \\  "id": "leak_check_id",
+        \\  "label": "leak_check_label",
+        \\  "sublabel": "leak_check_sublabel"
+        \\}
+    ;
+    for ([_]usize{ 1, 2 }) |fail_index| {
+        arena.reset();
+        var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = fail_index });
+        try std.testing.expectError(error.OutOfMemory, decl.loadJsonIntoArena(
+            std.testing.allocator,
+            failing.allocator(),
+            &arena,
+            &table,
+            valid_json,
+        ));
+    }
+}
+
+test "populateNode frees duped strings when addNode or addChild OOMs" {
+    const table = tokens.TokenTable.nordDefault();
+
+    // 1) addNode OOM (fail_index = 0 on arena's backing allocator) with GPA
+    // std.testing.allocator as string_allocator so any leaked duped string fails the test.
+    const single_node_json =
+        \\{
+        \\  "type": "card",
+        \\  "id": "oom_root_id",
+        \\  "label": "oom_root_label",
+        \\  "sublabel": "oom_root_sublabel"
+        \\}
+    ;
+    {
+        var failing_arena_alloc = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
+        var arena = core.LayoutArena.init(failing_arena_alloc.allocator());
+        defer arena.deinit();
+
+        try std.testing.expectError(error.OutOfMemory, decl.loadJsonIntoArena(
+            std.testing.allocator,
+            std.testing.allocator,
+            &arena,
+            &table,
+            single_node_json,
+        ));
+        try std.testing.expect(arena.getRoot() == null);
+        try std.testing.expectEqual(@as(usize, 0), arena.nodes.len);
+    }
+
+    // 2) addChild OOM (fail_index = 1 on arena's backing allocator):
+    // MultiArrayList allocates initial capacity C on root addNode (alloc 0),
+    // so the C-th child triggers the 2nd allocation (alloc 1) inside addChild.
+    const initial_cap = std.MultiArrayList(core.Node).growCapacity(1);
+
+    // 2a) Only the failing leaf child has strings, using std.testing.allocator directly
+    // so GPA verifies populateNode's errdefer frees the in-flight node's strings.
+    {
+        var buf: std.ArrayList(u8) = .empty;
+        defer buf.deinit(std.testing.allocator);
+        try buf.appendSlice(std.testing.allocator, "{\"type\":\"vstack\",\"children\":[");
+        for (0..initial_cap) |i| {
+            if (i > 0) try buf.append(std.testing.allocator, ',');
+            if (i + 1 == initial_cap) {
+                try buf.appendSlice(std.testing.allocator, "{\"type\":\"card\",\"id\":\"leaf_id\",\"label\":\"leaf_label\",\"sublabel\":\"leaf_sublabel\"}");
+            } else {
+                try buf.appendSlice(std.testing.allocator, "{\"type\":\"card\"}");
+            }
+        }
+        try buf.appendSlice(std.testing.allocator, "]}");
+
+        var failing_arena_alloc = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 1 });
+        var arena = core.LayoutArena.init(failing_arena_alloc.allocator());
+        defer arena.deinit();
+
+        try std.testing.expectError(error.OutOfMemory, decl.loadJsonIntoArena(
+            std.testing.allocator,
+            std.testing.allocator,
+            &arena,
+            &table,
+            buf.items,
+        ));
+        try std.testing.expect(arena.getRoot() == null);
+        try std.testing.expectEqual(@as(usize, 0), arena.nodes.len);
+    }
+
+    // 2b) Parent and all children have strings (already-committed parent/sibling strings
+    // live in str_arena), verifying atomic arena rollback on addChild OOM.
+    {
+        var buf: std.ArrayList(u8) = .empty;
+        defer buf.deinit(std.testing.allocator);
+        try buf.appendSlice(std.testing.allocator, "{\"type\":\"vstack\",\"id\":\"parent_id\",\"label\":\"parent_label\",\"children\":[");
+        for (0..initial_cap) |i| {
+            if (i > 0) try buf.append(std.testing.allocator, ',');
+            try buf.appendSlice(std.testing.allocator, "{\"type\":\"card\",\"id\":\"child_id\",\"label\":\"child_label\",\"sublabel\":\"child_sublabel\"}");
+        }
+        try buf.appendSlice(std.testing.allocator, "]}");
+
+        var str_arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer str_arena.deinit();
+        var failing_arena_alloc = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 1 });
+        var arena = core.LayoutArena.init(failing_arena_alloc.allocator());
+        defer arena.deinit();
+
+        try std.testing.expectError(error.OutOfMemory, decl.loadJsonIntoArena(
+            std.testing.allocator,
+            str_arena.allocator(),
+            &arena,
+            &table,
+            buf.items,
+        ));
+        try std.testing.expect(arena.getRoot() == null);
+        try std.testing.expectEqual(@as(usize, 0), arena.nodes.len);
+    }
 }

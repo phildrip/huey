@@ -282,64 +282,72 @@ test "A11yTree.writeAtSpiJson sanitizes invalid UTF-8, normalizes -0.0, and pars
     try tree.syncFromArena(&arena, &fm);
     try tree.announce("Ready", .assertive);
 
-    var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
-    defer aw.deinit();
-    try tree.writeAtSpiJson(&aw.writer);
+    const json_bytes = blk: {
+        var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
+        defer aw.deinit();
+        try tree.writeAtSpiJson(&aw.writer);
+        break :blk try aw.toOwnedSlice();
+    };
+    defer std.testing.allocator.free(json_bytes);
 
     // Ensure no "-0.0" appears in serialized JSON
-    try std.testing.expect(std.mem.indexOf(u8, aw.written(), "-0.0") == null);
+    try std.testing.expect(std.mem.indexOf(u8, json_bytes, "-0.0") == null);
 
-    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, aw.written(), .{});
+    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json_bytes, .{});
     defer parsed.deinit();
 
-    const obj = parsed.value.object;
-    try std.testing.expectEqualStrings("at-spi-accesskit-v1", obj.get("schema").?.string);
-    try std.testing.expectEqual(@as(i64, 1), obj.get("generation").?.integer);
-    try std.testing.expectEqual(@as(i64, 1), obj.get("pending_announcements").?.integer);
-    try std.testing.expect(obj.get("root_id").? != .null);
+    const obj = &parsed.value.object;
+    try std.testing.expectEqualStrings("at-spi-accesskit-v1", obj.getPtr("schema").?.string);
+    try std.testing.expectEqual(@as(i64, 1), obj.getPtr("generation").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), obj.getPtr("pending_announcements").?.integer);
+    try std.testing.expect(obj.getPtr("root_id").?.* != .null);
 
-    const nodes = obj.get("nodes").?.array;
+    const nodes = &obj.getPtr("nodes").?.array;
     try std.testing.expectEqual(@as(usize, 4), nodes.items.len);
 
     // Root node: escaped control chars + 0x7f, sanitized invalid UTF-8 in label
-    const j_root = nodes.items[0].object;
-    try std.testing.expectEqualStrings("root\"quote\\slash\nctrl\x01\x7f", j_root.get("test_id").?.string);
-    try std.testing.expectEqualStrings("Bad\u{FFFD}UTF8\u{FFFD}\u{FFFD}Title", j_root.get("name").?.string);
-    try std.testing.expect(j_root.get("parent").? == .null);
-    try std.testing.expect(j_root.get("actions").?.object.get("scroll").?.bool);
-    try std.testing.expect(j_root.get("numeric_value").? == .null);
+    const j_root = &nodes.items[0].object;
+    try std.testing.expectEqualStrings("root\"quote\\slash\nctrl\x01\x7f", j_root.getPtr("test_id").?.string);
+    try std.testing.expectEqualStrings("Bad\u{FFFD}UTF8\u{FFFD}\u{FFFD}Title", j_root.getPtr("name").?.string);
+    try std.testing.expect(j_root.getPtr("parent").?.* == .null);
+    try std.testing.expect(j_root.getPtr("actions").?.object.getPtr("scroll").?.bool);
+    try std.testing.expect(j_root.getPtr("numeric_value").?.* == .null);
 
     // Toggle node: focused, checked, toggle/click/focus actions
-    const j_t1 = nodes.items[1].object;
-    try std.testing.expectEqualStrings("switch_control", j_t1.get("role").?.string);
-    try std.testing.expectEqualStrings("Enable \"VSync\"", j_t1.get("name").?.string);
-    try std.testing.expect(j_t1.get("states").?.object.get("focused").?.bool);
-    try std.testing.expect(j_t1.get("states").?.object.get("focus_visible").?.bool);
-    try std.testing.expect(j_t1.get("states").?.object.get("checked").?.bool);
-    try std.testing.expect(j_t1.get("actions").?.object.get("toggle").?.bool);
+    const j_t1 = &nodes.items[1].object;
+    try std.testing.expectEqualStrings("switch_control", j_t1.getPtr("role").?.string);
+    try std.testing.expectEqualStrings("Enable \"VSync\"", j_t1.getPtr("name").?.string);
+    try std.testing.expect(j_t1.getPtr("states").?.object.getPtr("focused").?.bool);
+    try std.testing.expect(j_t1.getPtr("states").?.object.getPtr("focus_visible").?.bool);
+    try std.testing.expect(j_t1.getPtr("states").?.object.getPtr("checked").?.bool);
+    try std.testing.expect(j_t1.getPtr("actions").?.object.getPtr("toggle").?.bool);
 
     // Progress bar node: numeric_value present, set_value false
-    const j_bar = nodes.items[2].object;
-    try std.testing.expectEqualStrings("progress_bar", j_bar.get("role").?.string);
-    try std.testing.expectApproxEqAbs(@as(f64, 0.75), j_bar.get("numeric_value").?.float, 0.001);
-    try std.testing.expect(!j_bar.get("actions").?.object.get("set_value").?.bool);
+    const j_bar = &nodes.items[2].object;
+    try std.testing.expectEqualStrings("progress_bar", j_bar.getPtr("role").?.string);
+    try std.testing.expectApproxEqAbs(@as(f64, 0.75), j_bar.getPtr("numeric_value").?.float, 0.001);
+    try std.testing.expect(!j_bar.getPtr("actions").?.object.getPtr("set_value").?.bool);
 
     // Disabled slider: disabled true, all actions false
-    const j_dis = nodes.items[3].object;
-    try std.testing.expect(j_dis.get("states").?.object.get("disabled").?.bool);
-    try std.testing.expect(!j_dis.get("actions").?.object.get("set_value").?.bool);
-    try std.testing.expect(!j_dis.get("actions").?.object.get("focus").?.bool);
+    const j_dis = &nodes.items[3].object;
+    try std.testing.expect(j_dis.getPtr("states").?.object.getPtr("disabled").?.bool);
+    try std.testing.expect(!j_dis.getPtr("actions").?.object.getPtr("set_value").?.bool);
+    try std.testing.expect(!j_dis.getPtr("actions").?.object.getPtr("focus").?.bool);
 
     // Empty tree serializes cleanly with root_id == null
     arena.reset();
     try tree.syncFromArena(&arena, &fm);
-    var aw_empty: std.Io.Writer.Allocating = .init(std.testing.allocator);
-    defer aw_empty.deinit();
-    try tree.writeAtSpiJson(&aw_empty.writer);
-    var parsed_empty = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, aw_empty.written(), .{});
+    const empty_json = blk: {
+        var aw_empty: std.Io.Writer.Allocating = .init(std.testing.allocator);
+        defer aw_empty.deinit();
+        try tree.writeAtSpiJson(&aw_empty.writer);
+        break :blk try aw_empty.toOwnedSlice();
+    };
+    defer std.testing.allocator.free(empty_json);
+    var parsed_empty = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, empty_json, .{});
     defer parsed_empty.deinit();
-    try std.testing.expect(parsed_empty.value.object.get("root_id").? == .null);
-    try std.testing.expectEqual(@as(usize, 0), parsed_empty.value.object.get("nodes").?.array.items.len);
+    try std.testing.expect(parsed_empty.value.object.getPtr("root_id").?.* == .null);
+    try std.testing.expectEqual(@as(usize, 0), parsed_empty.value.object.getPtr("nodes").?.array.items.len);
 }
 
 test "A11yTree announcement ring handles alias safety, invalid UTF-8, overflow, and OOM-atomic steady-state sync" {

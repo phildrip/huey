@@ -79,8 +79,8 @@ fn linuxFstatat(dirfd: i32, path: [*:0]const u8, st: *KernelStat, flags: u32) li
     }
 }
 
-fn parseJsonFiniteF32(val: std.json.Value) ?f32 {
-    return switch (val) {
+fn parseJsonFiniteF32(val: *const std.json.Value) ?f32 {
+    return switch (val.*) {
         .float => |v| blk: {
             if (!std.math.isFinite(v)) break :blk null;
             const cast: f32 = @floatCast(v);
@@ -101,7 +101,7 @@ fn parseJsonFiniteF32(val: std.json.Value) ?f32 {
     };
 }
 
-fn getRequiredString(obj: std.json.ObjectMap, key: []const u8) ?[]const u8 {
+fn getRequiredString(obj: *const std.json.ObjectMap, key: []const u8) ?[]const u8 {
     const val = obj.get(key) orelse return null;
     return switch (val) {
         .string => |s| s,
@@ -147,7 +147,7 @@ pub fn handleRequestJson(
     defer parsed.deinit();
 
     const obj = switch (parsed.value) {
-        .object => |o| o,
+        .object => |*o| o,
         else => {
             try writer.writeAll("{\"ok\":false,\"error\":\"invalid_json\"}\n");
             return;
@@ -199,7 +199,7 @@ pub fn handleRequestJson(
             try writer.writeAll("{\"ok\":false,\"error\":\"not_found\"}\n");
             return;
         };
-        const val_json = obj.get("value") orelse {
+        const val_json = obj.getPtr("value") orelse {
             try writer.writeAll("{\"ok\":false,\"error\":\"invalid_value\"}\n");
             return;
         };
@@ -223,8 +223,8 @@ pub fn handleRequestJson(
             try writer.writeAll("{\"ok\":false,\"error\":\"not_found\"}\n");
             return;
         };
-        const x_json = obj.get("x");
-        const y_json = obj.get("y");
+        const x_json = obj.getPtr("x");
+        const y_json = obj.getPtr("y");
         if (x_json == null and y_json == null) {
             try writer.writeAll("{\"ok\":false,\"error\":\"invalid_scroll\"}\n");
             return;

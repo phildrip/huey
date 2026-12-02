@@ -192,7 +192,9 @@ pub const FocusManager = struct {
 
     pub fn validate(self: *FocusManager, arena: *const core.LayoutArena) void {
         var write_idx: usize = 0;
-        for (self.scopes[0..self.scope_len]) |s| {
+        var read_idx: usize = 0;
+        while (read_idx < self.scope_len) : (read_idx += 1) {
+            const s = self.scopes[read_idx];
             if (arena.getKind(s.container) == null) continue;
             var kept = s;
             if (kept.saved_focus) |sf| {
