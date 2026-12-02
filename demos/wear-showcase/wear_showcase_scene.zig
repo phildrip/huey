@@ -68,9 +68,9 @@ pub const WearShowcaseApp = struct {
     last_quad_count: usize = 0,
     pending_haptic: ?android_platform.HapticKind = null,
 
-    stats_buf: [64]u8 = undefined,
-    counter_buf: [32]u8 = undefined,
-    slider_buf: [32]u8 = undefined,
+    stats_buf: [64]u8 = @splat(0),
+    counter_buf: [32]u8 = @splat(0),
+    slider_buf: [32]u8 = @splat(0),
 
     pub fn init() WearShowcaseApp {
         return .{};
@@ -552,7 +552,12 @@ pub const WearShowcaseApp = struct {
                 metrics: wearos.CurvedMetrics,
             };
             const card_ids = [_][]const u8{ "wear_tesla_card", "wear_theme_card", "wear_stats_card" };
-            var groups: [card_ids.len]CardGroup = undefined;
+            var groups: [card_ids.len]CardGroup = @splat(.{
+                .y0 = 0.0,
+                .y1 = 0.0,
+                .cy = 0.0,
+                .metrics = .{ .scale = 1.0, .alpha = 1.0, .chord_width = 0.0 },
+            });
             var group_count: usize = 0;
 
             for (card_ids) |cid| {

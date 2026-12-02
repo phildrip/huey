@@ -604,7 +604,7 @@ pub const WaylandClient = struct {
                 .AGAIN => {
                     if (retries >= 64) return error.ConnectTimeout;
                     retries += 1;
-                    var dummy: [1]linux.pollfd = undefined;
+                    var dummy: [1]linux.pollfd = @splat(.{ .fd = -1, .events = 0, .revents = 0 });
                     _ = linux.poll(&dummy, 0, 5);
                     continue;
                 },
@@ -833,7 +833,7 @@ pub const WaylandClient = struct {
     }
 
     fn sendGetRegistry(self: *WaylandClient) !void {
-        var buf: [32]u8 = undefined;
+        var buf: [32]u8 = @splat(0);
         var enc = WireEncoder.init(&buf);
         try enc.writeU32(self.registry_id);
         const msg = try enc.finish(WL_DISPLAY_ID, WL_DISPLAY_GET_REGISTRY);
@@ -847,7 +847,7 @@ pub const WaylandClient = struct {
         version: u32,
         new_id: u32,
     ) !void {
-        var buf: [256]u8 = undefined;
+        var buf: [256]u8 = @splat(0);
         var enc = WireEncoder.init(&buf);
         try enc.writeU32(name);
         try enc.writeString(interface);
@@ -923,7 +923,7 @@ pub const WaylandClient = struct {
 
         const surface_id = try self.allocId();
         {
-            var buf: [32]u8 = undefined;
+            var buf: [32]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeU32(surface_id);
             try self.sendWireMsg(try enc.finish(self.compositor_id, WL_COMPOSITOR_CREATE_SURFACE));
@@ -932,7 +932,7 @@ pub const WaylandClient = struct {
         var fractional_scale_id: u32 = 0;
         if (self.fractional_scale_mgr_id != 0) {
             fractional_scale_id = try self.allocId();
-            var buf: [32]u8 = undefined;
+            var buf: [32]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeU32(fractional_scale_id);
             try enc.writeU32(surface_id);
@@ -944,7 +944,7 @@ pub const WaylandClient = struct {
 
         const layer_surface_id = try self.allocId();
         {
-            var buf: [512]u8 = undefined;
+            var buf: [512]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeU32(layer_surface_id);
             try enc.writeU32(surface_id);
@@ -958,7 +958,7 @@ pub const WaylandClient = struct {
         }
 
         {
-            var buf: [32]u8 = undefined;
+            var buf: [32]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeU32(desc.width);
             try enc.writeU32(desc.height);
@@ -966,14 +966,14 @@ pub const WaylandClient = struct {
         }
 
         {
-            var buf: [32]u8 = undefined;
+            var buf: [32]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeU32(@bitCast(desc.anchor));
             try self.sendWireMsg(try enc.finish(layer_surface_id, ZWLR_LAYER_SURFACE_SET_ANCHOR));
         }
 
         {
-            var buf: [32]u8 = undefined;
+            var buf: [32]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeI32(desc.exclusive_zone);
             try self.sendWireMsg(try enc.finish(
@@ -983,7 +983,7 @@ pub const WaylandClient = struct {
         }
 
         {
-            var buf: [32]u8 = undefined;
+            var buf: [32]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeU32(desc.keyboard_interactivity);
             try self.sendWireMsg(try enc.finish(
@@ -993,7 +993,7 @@ pub const WaylandClient = struct {
         }
 
         {
-            var buf: [16]u8 = undefined;
+            var buf: [16]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try self.sendWireMsg(try enc.finish(surface_id, WL_SURFACE_COMMIT));
         }
@@ -1026,7 +1026,7 @@ pub const WaylandClient = struct {
 
         const surface_id = try self.allocId();
         {
-            var buf: [32]u8 = undefined;
+            var buf: [32]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeU32(surface_id);
             try self.sendWireMsg(try enc.finish(self.compositor_id, WL_COMPOSITOR_CREATE_SURFACE));
@@ -1035,7 +1035,7 @@ pub const WaylandClient = struct {
         var fractional_scale_id: u32 = 0;
         if (self.fractional_scale_mgr_id != 0) {
             fractional_scale_id = try self.allocId();
-            var buf: [32]u8 = undefined;
+            var buf: [32]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeU32(fractional_scale_id);
             try enc.writeU32(surface_id);
@@ -1047,7 +1047,7 @@ pub const WaylandClient = struct {
 
         const xdg_surface_id = try self.allocId();
         {
-            var buf: [32]u8 = undefined;
+            var buf: [32]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeU32(xdg_surface_id);
             try enc.writeU32(surface_id);
@@ -1056,28 +1056,28 @@ pub const WaylandClient = struct {
 
         const xdg_toplevel_id = try self.allocId();
         {
-            var buf: [32]u8 = undefined;
+            var buf: [32]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeU32(xdg_toplevel_id);
             try self.sendWireMsg(try enc.finish(xdg_surface_id, XDG_SURFACE_GET_TOPLEVEL));
         }
 
         {
-            var buf: [512]u8 = undefined;
+            var buf: [512]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeString(desc.title);
             try self.sendWireMsg(try enc.finish(xdg_toplevel_id, XDG_TOPLEVEL_SET_TITLE));
         }
 
         {
-            var buf: [512]u8 = undefined;
+            var buf: [512]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try enc.writeString(desc.app_id);
             try self.sendWireMsg(try enc.finish(xdg_toplevel_id, XDG_TOPLEVEL_SET_APP_ID));
         }
 
         {
-            var buf: [16]u8 = undefined;
+            var buf: [16]u8 = @splat(0);
             var enc = WireEncoder.init(&buf);
             try self.sendWireMsg(try enc.finish(surface_id, WL_SURFACE_COMMIT));
         }
@@ -1150,7 +1150,7 @@ pub const WaylandClient = struct {
         if (height > 0) s.height = height;
         s.configured = true;
 
-        var buf: [32]u8 = undefined;
+        var buf: [32]u8 = @splat(0);
         var enc = WireEncoder.init(&buf);
         try enc.writeU32(serial);
         try self.sendWireMsg(try enc.finish(layer_surface_id, ZWLR_LAYER_SURFACE_ACK_CONFIGURE));
@@ -1160,7 +1160,7 @@ pub const WaylandClient = struct {
         const s = self.findSurfaceByXdgId(xdg_surface_id) orelse return error.UnknownSurface;
         s.configured = true;
 
-        var buf: [32]u8 = undefined;
+        var buf: [32]u8 = @splat(0);
         var enc = WireEncoder.init(&buf);
         try enc.writeU32(serial);
         try self.sendWireMsg(try enc.finish(xdg_surface_id, XDG_SURFACE_ACK_CONFIGURE));
@@ -1430,7 +1430,7 @@ pub const WaylandClient = struct {
         if (self.xdg_wm_base_id != 0 and dec.object_id == self.xdg_wm_base_id) {
             if (dec.opcode == XDG_WM_BASE_EVT_PING) {
                 const serial = try dec.readU32();
-                var buf: [32]u8 = undefined;
+                var buf: [32]u8 = @splat(0);
                 var enc = WireEncoder.init(&buf);
                 try enc.writeU32(serial);
                 try self.sendWireMsg(try enc.finish(self.xdg_wm_base_id, XDG_WM_BASE_PONG));
@@ -1443,7 +1443,7 @@ pub const WaylandClient = struct {
                 const caps = try dec.readU32();
                 if ((caps & 1) != 0 and self.pointer_id == 0) {
                     const pid = try self.allocId();
-                    var buf: [32]u8 = undefined;
+                    var buf: [32]u8 = @splat(0);
                     var enc = WireEncoder.init(&buf);
                     try enc.writeU32(pid);
                     try self.sendWireMsg(try enc.finish(self.seat_id, WL_SEAT_GET_POINTER));
@@ -1451,7 +1451,7 @@ pub const WaylandClient = struct {
                 }
                 if ((caps & 2) != 0 and self.keyboard_id == 0) {
                     const kid = try self.allocId();
-                    var buf: [32]u8 = undefined;
+                    var buf: [32]u8 = @splat(0);
                     var enc = WireEncoder.init(&buf);
                     try enc.writeU32(kid);
                     try self.sendWireMsg(try enc.finish(self.seat_id, WL_SEAT_GET_KEYBOARD));

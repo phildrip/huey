@@ -25,7 +25,7 @@ test "TextInput: uppercase filter, max_len=17 VIN entry, selection & caret blink
 
     // Emits border/fill + caret quads cleanly
     const tbl = tokens.TokenTable.nordDefault();
-    var quads: [64]core.QuadInstance = undefined;
+    var quads: [64]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n = inp.emitQuads(.{ .x = 20, .y = 40, .w = 220, .h = 48 }, 2.0, &tbl, &quads, .{ 0, 0, 800, 800 });
     try std.testing.expect(n >= 1);
 }
@@ -35,7 +35,7 @@ test "TextInput: password masking & InputOtp segmented boxes" {
     var pw = try text_input.TextInput.init(alloc, .{ .password = true });
     defer pw.deinit();
     try pw.insertText("secret");
-    var mask_buf: [32]u8 = undefined;
+    var mask_buf: [32]u8 = @splat(0);
     const display = pw.displayText(&mask_buf);
     try std.testing.expectEqualStrings("******", display);
 
@@ -128,7 +128,7 @@ test "M4: 0-byte clamp preserves existing selection" {
 test "H3: overflow auto-scroll keeps caret and selection visible in TextInput and TextArea" {
     const alloc = std.testing.allocator;
     const tbl = tokens.TokenTable.nordDefault();
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
 
     // TextInput horizontal overflow
     var inp = try text_input.TextInput.init(alloc, .{ .max_len = 256 });
@@ -161,7 +161,7 @@ test "M7: TextArea selection ending at col 0 excludes trailing empty line" {
     ta.editor.cursor = 7;
 
     const tbl = tokens.TokenTable.nordDefault();
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n = ta.emitQuads(.{ .x = 0, .y = 0, .w = 200, .h = 100 }, 1.0, &tbl, &quads, .{ 0, 0, 800, 800 });
     try std.testing.expectEqual(@as(usize, 2), n); // container + selection (unfocused)
     // Selection height should be 1 line (20px), not 2 lines (40px)
@@ -195,7 +195,7 @@ test "M6: clip_rect culling and IME cancel on blur/clear" {
     try std.testing.expect(!ta.ime.composing);
 
     const tbl = tokens.TokenTable.nordDefault();
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     // Completely outside clip_rect -> 0 quads
     const n_culled = inp.emitQuads(.{ .x = 100, .y = 100, .w = 200, .h = 40 }, 1.0, &tbl, &quads, .{ 0, 0, 50, 50 });
     try std.testing.expectEqual(@as(usize, 0), n_culled);

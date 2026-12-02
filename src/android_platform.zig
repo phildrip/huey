@@ -460,7 +460,7 @@ fn tryVibrateEffect(env: JNIEnvPtr, vibrator_obj: jobject, vib_cls: jclass, kind
         const new_long_array = env.*.*.NewLongArray orelse return false;
         const set_long_region = env.*.*.SetLongArrayRegion orelse return false;
 
-        var timings: [8]jlong = undefined;
+        var timings: [8]jlong = @splat(0);
         const count = @min(pattern.len, timings.len);
         for (0..count) |i| {
             timings[i] = @intCast(pattern[i]);

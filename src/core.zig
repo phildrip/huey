@@ -27,6 +27,13 @@ pub const QuadInstance = extern struct {
     border_color: [4]f32,
     params: [4]f32, // [corner_radius/angle, border_width/thickness, shadow_or_glow_blur, mode]
     clip_rect: [4]f32 = .{ -1e9, -1e9, 1e9, 1e9 }, // [min_x, min_y, max_x, max_y] in physical pixels
+
+    pub const empty: QuadInstance = .{
+        .pos_size = .{ 0.0, 0.0, 0.0, 0.0 },
+        .color = .{ 0.0, 0.0, 0.0, 0.0 },
+        .border_color = .{ 0.0, 0.0, 0.0, 0.0 },
+        .params = .{ 0.0, 0.0, 0.0, 0.0 },
+    };
 };
 
 fn hexColor(comptime rgb: u24) Color {

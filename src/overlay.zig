@@ -569,7 +569,7 @@ test "OverlayManager: stack operations, capacity limit, and NaN-safe outside cli
     try std.testing.expect(!mgr.closeTop());
     try std.testing.expect(!mgr.close(0));
 
-    var ids: [MAX_OVERLAYS]u32 = undefined;
+    var ids: [MAX_OVERLAYS]u32 = @splat(0);
     for (&ids, 0..) |*slot, i| {
         slot.* = try mgr.open(.{
             .anchor = .{ .x = @floatFromInt(i * 10), .y = 20, .w = 40, .h = 20 },
@@ -599,7 +599,7 @@ test "OverlayManager: stack operations, capacity limit, and NaN-safe outside cli
 }
 
 test "XdgPositioner: decodes all 7 wire frames and validates constraints" {
-    var buf: [256]u8 = undefined;
+    var buf: [256]u8 = @splat(0);
     var enc = wayland.WireEncoder.init(&buf);
 
     try std.testing.expectError(error.InvalidSize, encodeXdgPositioner(&enc, 42, .{

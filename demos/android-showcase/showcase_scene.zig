@@ -245,9 +245,9 @@ pub const ShowcaseApp = struct {
     scroll_container: ?core.NodeId = null,
     last_frame_ms: f32 = 1.8,
     last_quad_count: usize = 0,
-    counter_buf: [32]u8 = undefined,
-    stats_buf: [64]u8 = undefined,
-    slider_buf: [32]u8 = undefined,
+    counter_buf: [32]u8 = @splat(0),
+    stats_buf: [64]u8 = @splat(0),
+    slider_buf: [32]u8 = @splat(0),
     vin_buf: [17]u8 = @splat(0),
     vin_len: usize = 0,
     vin_focused: bool = false,
@@ -262,8 +262,8 @@ pub const ShowcaseApp = struct {
     kit_anim_phase: f32 = 0.0,
     pending_haptic: ?android_platform.HapticKind = null,
     want_keyboard: bool = false,
-    kit_vin_display_buf: [32]u8 = undefined,
-    kit_toast_buf: [64]u8 = undefined,
+    kit_vin_display_buf: [32]u8 = @splat(0),
+    kit_toast_buf: [64]u8 = @splat(0),
 
     pub fn init() ShowcaseApp {
         return .{};

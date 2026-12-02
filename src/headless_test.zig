@@ -27,7 +27,7 @@ test "HeadlessSession act -> step -> inspect drives demo scene across multi-DPI 
     for ([_]f32{ 1.0, 1.25, 1.5, 2.0 }) |scale| {
         session.setViewport(768.0, 976.0, scale);
         _ = session.step(16.67);
-        var diags: [32]headless.Diagnostic = undefined;
+        var diags: [32]headless.Diagnostic = @splat(headless.Diagnostic.empty);
         const n_diag = session.runDiagnostics(&diags);
         for (diags[0..n_diag]) |d| {
             try std.testing.expect(d.code != .overflow and d.code != .zero_size and d.code != .occluded_target and d.code != .low_contrast);
@@ -102,7 +102,7 @@ test "HeadlessSession automatic UI lints catch OVERFLOW, ZERO_SIZE, OCCLUDED_TAR
     });
 
     _ = session.step(16.67);
-    var diags: [32]headless.Diagnostic = undefined;
+    var diags: [32]headless.Diagnostic = @splat(headless.Diagnostic.empty);
     const n = session.runDiagnostics(&diags);
 
     var saw_small = false;
@@ -351,13 +351,17 @@ test "Regression checks for adversarial findings: JSON escaping, strict errors, 
     _ = session.step(16.67);
 
     // 1. dumpJson produces valid JSON parsed by std.json.parseFromSlice
-    var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
-    defer aw.deinit();
-    try session.dumpJson(&aw.writer);
-    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, aw.written(), .{});
+    const json_bytes = blk: {
+        var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
+        defer aw.deinit();
+        try session.dumpJson(&aw.writer);
+        break :blk try aw.toOwnedSlice();
+    };
+    defer std.testing.allocator.free(json_bytes);
+    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json_bytes, .{});
     defer parsed.deinit();
-    const nodes_arr = parsed.value.object.get("nodes").?.array;
-    try std.testing.expectEqualStrings("root\"quote\\slash\nnewline\x01ctrl", nodes_arr.items[0].object.get("test_id").?.string);
+    const nodes_arr = &parsed.value.object.getPtr("nodes").?.array;
+    try std.testing.expectEqualStrings("root\"quote\\slash\nnewline\x01ctrl", nodes_arr.items[0].object.getPtr("test_id").?.string);
 
     // 2. act validates zero-size nodes and slider kind
     try std.testing.expectError(error.ZeroSizeNode, session.act(.{ .click_id = "zero.btn" }));
@@ -424,7 +428,7 @@ test "HeadlessSession.runDiagnostics skips overflow and occluded_target false po
     }
 
     _ = session.step(16.67);
-    var diags: [32]headless.Diagnostic = undefined;
+    var diags: [32]headless.Diagnostic = @splat(headless.Diagnostic.empty);
     const n_diag = session.runDiagnostics(&diags);
     for (diags[0..n_diag]) |d| {
         try std.testing.expect(d.code != .overflow);

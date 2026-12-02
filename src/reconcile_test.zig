@@ -146,8 +146,8 @@ test "deriveIndexKey produces distinct deterministic non-zero keys" {
     const p1 = reconcile.deriveKey(0, "list.a");
     const p2 = reconcile.deriveKey(0, "list.b");
 
-    var seen: [64]reconcile.WidgetKey = undefined;
-    for (&seen, 0..) |*slot, idx| {
+    var seen: [64]reconcile.WidgetKey = @splat(0);
+    for (0..seen.len) |idx| {
         const k = reconcile.deriveIndexKey(p1, idx);
         try std.testing.expect(k != 0);
         try std.testing.expectEqual(k, reconcile.deriveIndexKey(p1, idx));
@@ -155,7 +155,7 @@ test "deriveIndexKey produces distinct deterministic non-zero keys" {
         for (seen[0..idx]) |prev| {
             try std.testing.expect(k != prev);
         }
-        slot.* = k;
+        seen[idx] = k;
     }
 
     // Index key does not trivially collide with local_id string or raw little-endian bytes.
@@ -206,7 +206,7 @@ test "ensureTotalCapacity and >= 64 entries hash-indexed GC churn with FailingAl
     failing.resize_fail_index = resizes_after_reserve;
 
     const root = reconcile.deriveKey(0, "virtual.grid");
-    var keys: [n]reconcile.WidgetKey = undefined;
+    var keys: [n]reconcile.WidgetKey = @splat(0);
     for (&keys, 0..) |*k, i| {
         k.* = reconcile.deriveIndexKey(root, i);
     }

@@ -80,7 +80,7 @@ test "OverlayManager: portal quads escape parent scissor and dismiss on outside 
     try std.testing.expectEqual(@as(usize, 1), mgr.activeCount());
     try std.testing.expect(mgr.isOpen(id));
 
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     const count = mgr.emitOverlayQuads(1280, 720, &quads);
     // Backdrop quad + popup surface quad
     try std.testing.expectEqual(@as(usize, 2), count);
@@ -98,7 +98,7 @@ test "OverlayManager: portal quads escape parent scissor and dismiss on outside 
 }
 
 test "XdgPositioner: encodes valid Wayland xdg_positioner & layer_surface.get_popup wire frames" {
-    var buf: [512]u8 = undefined;
+    var buf: [512]u8 = @splat(0);
     var enc = wayland.WireEncoder.init(&buf);
 
     try overlay.encodeXdgPositioner(&enc, 42, .{
@@ -212,13 +212,13 @@ test "H3: emitOverlayQuads emits modal backdrop and surface atomically" {
     _ = try mgr.open(spec, 800, 600);
     _ = try mgr.open(spec, 800, 600);
 
-    var q0: [0]core.QuadInstance = undefined;
+    var q0: [0]core.QuadInstance = .{};
     try std.testing.expectEqual(@as(usize, 0), mgr.emitOverlayQuads(800, 600, &q0));
 
-    var q1: [1]core.QuadInstance = undefined;
+    var q1: [1]core.QuadInstance = @splat(core.QuadInstance.empty);
     try std.testing.expectEqual(@as(usize, 0), mgr.emitOverlayQuads(800, 600, &q1));
 
-    var q3: [3]core.QuadInstance = undefined;
+    var q3: [3]core.QuadInstance = @splat(core.QuadInstance.empty);
     try std.testing.expectEqual(@as(usize, 2), mgr.emitOverlayQuads(800, 600, &q3));
     try std.testing.expectEqual([4]f32{ 0, 0, 800, 600 }, q3[0].pos_size);
     try std.testing.expectEqual(@as(f32, 120), q3[1].pos_size[2]);
@@ -337,7 +337,7 @@ test "M7: emitOverlayQuadsScaled handles invalid viewports, skips zero-area entr
         .shadow_blur = 8,
     }, 800, 600);
 
-    var quads: [8]core.QuadInstance = undefined;
+    var quads: [8]core.QuadInstance = @splat(core.QuadInstance.empty);
     try std.testing.expectEqual(@as(usize, 0), mgr.emitOverlayQuadsScaled(0, 600, 2.0, &quads));
     try std.testing.expectEqual(@as(usize, 0), mgr.emitOverlayQuadsScaled(800, std.math.nan(f32), 2.0, &quads));
     try std.testing.expectEqual(@as(usize, 0), mgr.emitOverlayQuadsScaled(800, 600, 0.0, &quads));
@@ -366,7 +366,7 @@ test "M8 & L9-L12: WireEncoder open-message guard, rollback, object IDs, _pad ma
     };
 
     // M8: unfinished message triggers error.MessageAlreadyOpen without corrupting encoder
-    var buf: [256]u8 = undefined;
+    var buf: [256]u8 = @splat(0);
     @memset(&buf, 0xAA);
     var enc = wayland.WireEncoder.init(&buf);
     try enc.writeU32(0x11223344);
@@ -383,7 +383,7 @@ test "M8 & L9-L12: WireEncoder open-message guard, rollback, object IDs, _pad ma
     // L9: BufferTooSmall rollback at lengths 0, 64, 91
     const rollback_lens = [_]usize{ 0, 64, 91 };
     for (rollback_lens) |len| {
-        var small_buf: [128]u8 = undefined;
+        var small_buf: [128]u8 = @splat(0);
         var small_enc = wayland.WireEncoder.init(small_buf[0..len]);
         try std.testing.expectError(error.BufferTooSmall, overlay.encodeXdgPositioner(&small_enc, 42, valid_spec));
         try std.testing.expectEqual(@as(usize, 0), small_enc.written().len);

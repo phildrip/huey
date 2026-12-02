@@ -509,7 +509,7 @@ pub const A11yTree = struct {
         const copy_len = utf8TruncateLen(message, MAX_ANNOUNCEMENT_LEN);
         if (copy_len == 0) return;
 
-        var tmp: [MAX_ANNOUNCEMENT_LEN]u8 = undefined;
+        var tmp: [MAX_ANNOUNCEMENT_LEN]u8 = @splat(0);
         @memcpy(tmp[0..copy_len], message[0..copy_len]);
 
         const slot: usize = if (self.ann_count == MAX_ANNOUNCEMENTS) blk: {

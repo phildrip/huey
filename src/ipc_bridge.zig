@@ -342,7 +342,7 @@ pub const IpcServer = struct {
     pub fn bind(allocator: std.mem.Allocator, path: [*:0]const u8) !IpcServer {
         const path_slice = try validateUnixPath(path);
 
-        var st: KernelStat = undefined;
+        var st: KernelStat = std.mem.zeroes(KernelStat);
         const st_err = linuxFstatat(linux.AT.FDCWD, path, &st, linux.AT.SYMLINK_NOFOLLOW);
         switch (st_err) {
             .SUCCESS => {
@@ -456,7 +456,7 @@ pub const IpcServer = struct {
             }
 
             const client_fd: i32 = @intCast(acc_rc);
-            var cred: Ucred = undefined;
+            var cred: Ucred = std.mem.zeroes(Ucred);
             var cred_len: linux.socklen_t = @sizeOf(Ucred);
             const cred_rc = linux.getsockopt(
                 client_fd,
@@ -717,7 +717,7 @@ pub fn sendClientCommand(
     var resp: std.ArrayList(u8) = .empty;
     errdefer resp.deinit(allocator);
 
-    var tmp: [1024]u8 = undefined;
+    var tmp: [1024]u8 = @splat(0);
     var read_pumps: usize = 0;
     while (true) {
         const r_rc = linux.read(client_fd, &tmp, tmp.len);

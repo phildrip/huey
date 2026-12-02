@@ -81,7 +81,7 @@ test "GlyphAtlas emitTextQuads emits snapped single-pass glyph quads with zero a
     var atlas = try glyph_atlas.GlyphAtlas.init(std.testing.allocator, font_bytes, 512, 512);
     defer atlas.deinit();
 
-    var out: [64]core.QuadInstance = undefined;
+    var out: [64]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n = atlas.emitTextQuads("Zig GUI!", 20.0, 30.0, 16.0, 2.0, core.Nord.snow_storm_2, &out, 1);
     // "Zig GUI!" has 7 visible glyphs (space emits no quad)
     try std.testing.expectEqual(@as(usize, 7), n);
@@ -111,7 +111,7 @@ test "LayoutArena emitQuadsWithAtlas emits demo scene shape + glyph quads and st
     try core.buildDemoScene(&arena);
     arena.layout(768.0, 1024.0);
 
-    var quad_buf: [2048]core.QuadInstance = undefined;
+    var quad_buf: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     const count1 = arena.emitQuadsWithAtlas(&quad_buf, 2.0, &atlas, 1);
     try std.testing.expect(count1 > 100);
     try std.testing.expect(atlas.dirty);
@@ -224,7 +224,7 @@ test "LayoutArena emitQuadsWithAtlas retries once on mid-frame repack so all UVs
     _ = try arena.addChild(root, .{ .kind = .card, .label = "IJKL", .font_size = 18.0, .height = 28.0 });
     arena.layout(300.0, 200.0);
 
-    var quad_buf: [128]core.QuadInstance = undefined;
+    var quad_buf: [128]core.QuadInstance = @splat(core.QuadInstance.empty);
     const epoch_before = atlas.repack_epoch;
     const count = arena.emitQuadsWithAtlas(&quad_buf, 1.0, &atlas, 2);
     try std.testing.expect(atlas.repack_epoch > epoch_before);
@@ -252,7 +252,7 @@ test "emitTextQuads advances pen_x when an oversized glyph is skipped" {
 
     // At 18px on a 16x16 atlas, 'W' may exceed 14x14 while 'i' fits; test directly with 20px vs 16x16
     // Force 'W' (wide) to fail GlyphTooLarge while '.' fits, or test at 22px where '.' fits (small bbox) and 'A' fails
-    var out: [8]core.QuadInstance = undefined;
+    var out: [8]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n = atlas.emitTextQuads(".W.", 0.0, 0.0, 22.0, 1.0, core.Nord.snow_storm_2, &out, 1);
     if (n == 2) {
         // Second '.' must be well to the right of first '.' because 'W' advance was applied
@@ -275,7 +275,7 @@ test "LayoutArena skips labels on undersized toggles and sliders" {
     _ = try arena.addChild(root, .{ .kind = .toggle, .label = "NarrowToggle", .width = 110.0, .height = 48.0, .fill = core.Nord.polar_night_1 });
     arena.layout(200.0, 200.0);
 
-    var out: [64]core.QuadInstance = undefined;
+    var out: [64]core.QuadInstance = @splat(core.QuadInstance.empty);
     const count = arena.emitQuadsWithAtlas(&out, 1.0, &atlas, 1);
     try std.testing.expect(count > 0);
     for (out[0..count]) |q| {
@@ -306,7 +306,7 @@ test "LayoutArena propagates active_clip onto glyph quads and culls offscreen te
     _ = try arena.addChild(scroller, .{ .kind = .card, .label = "VISIBLE", .height = 50.0 });
     arena.layout(240.0, 240.0);
 
-    var out: [128]core.QuadInstance = undefined;
+    var out: [128]core.QuadInstance = @splat(core.QuadInstance.empty);
     const count = arena.emitQuadsWithAtlas(&out, 1.0, &atlas, 1);
     try std.testing.expect(count > 0);
     for (out[0..count]) |q| {
@@ -329,7 +329,7 @@ test "emitTextQuadsClipped skips off-clip leading glyphs without starving tiny o
     const clip = [4]f32{ m_prefix.width + 2.0, 0.0, m_prefix.width + 200.0, 100.0 };
 
     // Only 3 output slots: leading off-clip 'X', 'Y', 'Z' MUST NOT consume slots or rasterize into atlas!
-    var tiny: [3]core.QuadInstance = undefined;
+    var tiny: [3]core.QuadInstance = @splat(core.QuadInstance.empty);
     const emitted = atlas.emitTextQuadsClipped("XYZab", 0.0, 10.0, 18.0, 1.0, core.Nord.snow_storm_2, clip, &tiny, 1);
     try std.testing.expectEqual(@as(usize, 2), emitted);
     for (tiny[0..emitted]) |q| {
@@ -347,7 +347,7 @@ test "Headless rasterizer: rotated QUAD_MODE_GLYPH renders cleanly without corne
     var atlas = try glyph_atlas.GlyphAtlas.init(std.testing.allocator, font_bytes, 256, 256);
     defer atlas.deinit();
 
-    var unrot: [4]core.QuadInstance = undefined;
+    var unrot: [4]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n = atlas.emitTextQuads("L", 40.0, 40.0, 24.0, 1.0, core.Nord.snow_storm_2, &unrot, 1);
     try std.testing.expectEqual(@as(usize, 1), n);
 
@@ -420,7 +420,7 @@ test "wearos.emitCurvedText emits tangential top_arc and bottom_arc glyph quads 
     defer atlas.deinit();
 
     const clip = [4]f32{ 0.0, 0.0, 466.0, 466.0 };
-    var top_quads: [64]core.QuadInstance = undefined;
+    var top_quads: [64]core.QuadInstance = @splat(core.QuadInstance.empty);
     var top_count: usize = 0;
 
     // Top arc centered at 12 o'clock (-pi/2)
@@ -453,7 +453,7 @@ test "wearos.emitCurvedText emits tangential top_arc and bottom_arc glyph quads 
     try std.testing.expect(top_quads[4].params[0] > 0.0);
 
     // Bottom arc centered at 6 o'clock (+pi/2): upright left-to-right!
-    var bot_quads: [64]core.QuadInstance = undefined;
+    var bot_quads: [64]core.QuadInstance = @splat(core.QuadInstance.empty);
     var bot_count: usize = 0;
     wearos.emitCurvedText(
         &atlas,
@@ -510,10 +510,10 @@ test "wearos.emitCurvedText emits tangential top_arc and bottom_arc glyph quads 
     try std.testing.expect(lit_lower > 80);
 
     // center_angle_rad at +pi and -pi (9 o'clock left bezel) emits symmetric left-rim quads
-    var left_pos_buf: [16]core.QuadInstance = undefined;
+    var left_pos_buf: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     var left_pos_cnt: usize = 0;
     wearos.emitCurvedText(&atlas, "HI", 116.5, 116.5, 96.0, std.math.pi, 14.0, 2.0, core.Nord.snow_storm_2, clip, true, 0.0, &left_pos_buf, &left_pos_cnt, 1);
-    var left_neg_buf: [16]core.QuadInstance = undefined;
+    var left_neg_buf: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     var left_neg_cnt: usize = 0;
     wearos.emitCurvedText(&atlas, "HI", 116.5, 116.5, 96.0, -std.math.pi, 14.0, 2.0, core.Nord.snow_storm_2, clip, true, 0.0, &left_neg_buf, &left_neg_cnt, 1);
     try std.testing.expectEqual(@as(usize, 2), left_pos_cnt);
@@ -527,13 +527,13 @@ test "wearos.emitCurvedText emits tangential top_arc and bottom_arc glyph quads 
     wearos.emitCurvedText(&atlas, "OK", 116.5, 116.5, std.math.nan(f32), -std.math.pi * 0.5, 14.0, 2.0, core.Nord.snow_storm_2, clip, true, 0.0, &top_quads, &empty_count, 1);
     try std.testing.expectEqual(@as(usize, 0), empty_count);
 
-    var tiny_buf: [2]core.QuadInstance = undefined;
+    var tiny_buf: [2]core.QuadInstance = @splat(core.QuadInstance.empty);
     var tiny_count: usize = 0;
     wearos.emitCurvedText(&atlas, "ABCDE", 116.5, 116.5, 96.0, -std.math.pi * 0.5, 14.0, 2.0, core.Nord.snow_storm_2, clip, true, 0.0, &tiny_buf, &tiny_count, 1);
     try std.testing.expectEqual(@as(usize, 2), tiny_count);
 
     // String with space ("MODEL 3") skips empty space quad while preserving advance gap
-    var spaced_buf: [16]core.QuadInstance = undefined;
+    var spaced_buf: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     var spaced_count: usize = 0;
     wearos.emitCurvedText(&atlas, "MODEL 3", 116.5, 116.5, 96.0, -std.math.pi * 0.5, 14.0, 2.0, core.Nord.snow_storm_2, clip, true, 0.0, &spaced_buf, &spaced_count, 1);
     try std.testing.expectEqual(@as(usize, 6), spaced_count);
@@ -547,7 +547,7 @@ test "wearos.emitCurvedText emits tangential top_arc and bottom_arc glyph quads 
     }
     const epoch_start = small_atlas.repack_epoch;
 
-    var repack_buf: [16]core.QuadInstance = undefined;
+    var repack_buf: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     var repack_count: usize = 0;
     wearos.emitCurvedText(&small_atlas, "ABCDEFGH", 116.5, 116.5, 96.0, -std.math.pi * 0.5, 18.0, 1.0, core.Nord.snow_storm_2, clip, true, 0.0, &repack_buf, &repack_count, 7);
     try std.testing.expect(small_atlas.repack_epoch > epoch_start);

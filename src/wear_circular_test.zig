@@ -76,7 +76,7 @@ test "roundClipAlpha: 1.0 inside circle, 0.0 outside, smooth AA at boundary" {
 }
 
 test "emitCurvedScrollArc: emits circular dot/pill track along right bezel" {
-    var quads: [32]core.QuadInstance = undefined;
+    var quads: [32]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n = wearos.emitCurvedScrollArc(
         &quads,
         233.0,
@@ -241,7 +241,7 @@ test "applyCurvedQuadWithMetrics: scales shadow_blur (params[2]) and sanitizes n
 }
 
 test "emitCurvedScrollArc: handles thin thickness=0.5, progress=NaN, and short buffers safely" {
-    var quads: [32]core.QuadInstance = undefined;
+    var quads: [32]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n = wearos.emitCurvedScrollArc(
         &quads,
         233.0,
@@ -267,7 +267,7 @@ test "emitCurvedScrollArc: handles thin thickness=0.5, progress=NaN, and short b
     }
 
     // Short buffers must truncate cleanly without overflow
-    var short_buf: [5]core.QuadInstance = undefined;
+    var short_buf: [5]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n_short = wearos.emitCurvedScrollArc(
         &short_buf,
         233.0,
@@ -280,7 +280,7 @@ test "emitCurvedScrollArc: handles thin thickness=0.5, progress=NaN, and short b
     );
     try std.testing.expectEqual(@as(usize, 5), n_short);
 
-    var empty_buf: [0]core.QuadInstance = undefined;
+    var empty_buf: [0]core.QuadInstance = .{};
     try std.testing.expectEqual(@as(usize, 0), wearos.emitCurvedScrollArc(
         &empty_buf,
         233.0,

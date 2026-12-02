@@ -234,7 +234,7 @@ test "WearConfig ringRadius and arc geometry emit circular bezel gauges" {
     try std.testing.expectApproxEqAbs(c.x, top_pt.x, 0.01);
     try std.testing.expectApproxEqAbs(c.y - r, top_pt.y, 0.01);
 
-    var buf: [256]core.QuadInstance = undefined;
+    var buf: [256]core.QuadInstance = @splat(core.QuadInstance.empty);
     const count = wearos.emitArcDots(
         c.x,
         c.y,
@@ -256,7 +256,7 @@ test "transformQuadsForAmbient preserves foreground dots/knobs and dark glyph/bo
     const cfg = wearos.WearConfig.init(227.0, 227.0, true, 0.0);
     const c = cfg.center();
     const r = cfg.ringRadius(8.0);
-    var arc_buf: [256]core.QuadInstance = undefined;
+    var arc_buf: [256]core.QuadInstance = @splat(core.QuadInstance.empty);
     const arc_count = wearos.emitArcDots(
         c.x,
         c.y,
@@ -383,13 +383,13 @@ test "safeRect with extreme chin_dp and ringRadius(inf) clamp to zero" {
     try std.testing.expectEqual(@as(f32, 0.0), cfg.ringRadius(inf));
 
     // Huge radius or thickness overflowing f32 at scale=2.0 fails finiteness guard cleanly
-    var buf: [4]core.QuadInstance = undefined;
+    var buf: [4]core.QuadInstance = @splat(core.QuadInstance.empty);
     try std.testing.expectEqual(@as(usize, 0), wearos.emitArcDots(100.0, 100.0, 2e38, 0.0, std.math.pi, 1.0, 4.0, 2.0, core.Nord.frost_1, &buf));
     try std.testing.expectEqual(@as(usize, 0), wearos.emitArcDots(100.0, 100.0, 50.0, 0.0, std.math.pi, 1.0, 2e38, 2.0, core.Nord.frost_1, &buf));
 }
 
 test "wearos.emitArcQuad emits 1-quad QUAD_MODE_ARC, enforces bounds, and handles NaN/zero safely" {
-    var quads: [4]core.QuadInstance = undefined;
+    var quads: [4]core.QuadInstance = @splat(core.QuadInstance.empty);
     var count: usize = 0;
     const clip = [4]f32{ 0.0, 0.0, 466.0, 466.0 };
 
@@ -426,7 +426,7 @@ test "wearos.emitArcQuad emits 1-quad QUAD_MODE_ARC, enforces bounds, and handle
     wearos.emitArcQuad(116.5, 116.5, std.math.nan(f32), 0.0, std.math.pi, 4.0, 0.0, 2.0, core.Nord.frost_1, clip, &quads, &count);
     try std.testing.expectEqual(@as(usize, 1), count);
 
-    var zero_buf: [0]core.QuadInstance = undefined;
+    var zero_buf: [0]core.QuadInstance = .{};
     var zero_count: usize = 0;
     wearos.emitArcQuad(116.5, 116.5, 100.0, 0.0, std.math.pi, 4.0, 0.0, 2.0, core.Nord.frost_1, clip, &zero_buf, &zero_count);
     try std.testing.expectEqual(@as(usize, 0), zero_count);
@@ -586,7 +586,7 @@ test "BubbleGrid.hexOffset places slot 0 at origin and rings 1 & 2 symmetrically
     try std.testing.expectEqual(@as(f32, 0.0), p0.y);
 
     // Ring 1 (slots 1..6): exact distance s from origin and opposite pairs sum to (0, 0)
-    var ring1: [6]wearos.RingPoint = undefined;
+    var ring1: [6]wearos.RingPoint = @splat(.{ .x = 0.0, .y = 0.0 });
     for (0..6) |i| {
         const pt = wearos.BubbleGrid.hexOffset(@intCast(i + 1), s);
         ring1[i] = pt;
@@ -600,7 +600,7 @@ test "BubbleGrid.hexOffset places slot 0 at origin and rings 1 & 2 symmetrically
 
     // Ring 2 (slots 7..12): exact distance s * sqrt(3) and opposite pairs sum to (0, 0)
     const r2_expected = s * @sqrt(@as(f32, 3.0));
-    var ring2: [6]wearos.RingPoint = undefined;
+    var ring2: [6]wearos.RingPoint = @splat(.{ .x = 0.0, .y = 0.0 });
     for (0..6) |i| {
         const pt = wearos.BubbleGrid.hexOffset(@intCast(i + 7), s);
         ring2[i] = pt;
@@ -613,7 +613,7 @@ test "BubbleGrid.hexOffset places slot 0 at origin and rings 1 & 2 symmetrically
     }
 
     // Outer ring (slots 13..18): exact distance 2*s and opposite pairs sum to (0, 0)
-    var outer: [6]wearos.RingPoint = undefined;
+    var outer: [6]wearos.RingPoint = @splat(.{ .x = 0.0, .y = 0.0 });
     for (0..6) |i| {
         const pt = wearos.BubbleGrid.hexOffset(@intCast(i + 13), s);
         outer[i] = pt;
@@ -849,7 +849,7 @@ test "BubbleGrid flat-plateau honeycomb lens: exact values, C1 d(r_proj)/dr == s
 
     // 1. Flat central plateau (u <= 0.40 -> scale == 1.0 & r_proj == r) and monotonic roll-off for u > 0.40 (scale >= 0.24)
     const sample_u = [_]f32{ 0.0, 0.25, 0.40, 0.50, 0.76, 1.00, 1.25, 1.55, 2.05, 2.65, 4.00 };
-    var sample_orbs: [sample_u.len]wearos.BubbleOrb = undefined;
+    var sample_orbs: [sample_u.len]wearos.BubbleOrb = @splat(.{ .home_x = 0.0, .home_y = 0.0, .base_radius = 0.0 });
     for (sample_u, 0..) |u, idx| {
         sample_orbs[idx] = .{ .home_x = u * lens, .home_y = 0.0, .base_radius = 33.5 };
     }
@@ -919,7 +919,7 @@ test "BubbleGrid flat-plateau honeycomb lens: exact values, C1 d(r_proj)/dr == s
     // 3. Dense honeycomb zero-overlap check (orb_r = 33.5, spacing = 76.0, lens = 100.0) across rest (0,0) and all 7 hex slots
     const spacing: f32 = 76.0;
     const orb_r: f32 = 33.5;
-    var hex_orbs: [7]wearos.BubbleOrb = undefined;
+    var hex_orbs: [7]wearos.BubbleOrb = @splat(.{ .home_x = 0.0, .home_y = 0.0, .base_radius = 0.0 });
     for (0..7) |slot| {
         const off = wearos.BubbleGrid.hexOffset(@intCast(slot), spacing);
         hex_orbs[slot] = .{ .home_x = off.x, .home_y = off.y, .base_radius = orb_r };

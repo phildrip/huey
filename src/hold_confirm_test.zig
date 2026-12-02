@@ -74,7 +74,7 @@ test "emitPerimeterFireworkQuads: emits sweeping arc, comet head, and sparks ins
     ctrl.beginHold(1);
     for (0..45) |_| _ = ctrl.step(1.0 / 60.0); // ~50% (180 deg)
 
-    var quads: [160]core.QuadInstance = undefined;
+    var quads: [160]core.QuadInstance = @splat(core.QuadInstance.empty);
     const count = ctrl.emitPerimeterFireworkQuads(
         &quads,
         233.0,
@@ -145,14 +145,14 @@ test "HoldToConfirm: spark pool exhaustion, buffer truncation, and invalid quad 
     for (0..60) |_| _ = ctrl.step(1.0 / 60.0);
     try std.testing.expect(ctrl.activeSparkCount() <= hc.MAX_SPARKS);
 
-    var empty: [0]core.QuadInstance = undefined;
+    var empty: [0]core.QuadInstance = .{};
     try std.testing.expectEqual(@as(usize, 0), ctrl.emitPerimeterFireworkQuads(&empty, 100, 100, 90, 4, .{ 0, 0, 200, 200 }));
 
-    var tiny: [5]core.QuadInstance = undefined;
+    var tiny: [5]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n_tiny = ctrl.emitPerimeterFireworkQuads(&tiny, 100, 100, 90, 4, .{ 0, 0, 200, 200 });
     try std.testing.expectEqual(@as(usize, 5), n_tiny);
 
-    var buf: [64]core.QuadInstance = undefined;
+    var buf: [64]core.QuadInstance = @splat(core.QuadInstance.empty);
     try std.testing.expectEqual(@as(usize, 0), ctrl.emitPerimeterFireworkQuads(&buf, 100, 100, -5, 4, .{ 0, 0, 200, 200 }));
     try std.testing.expectEqual(@as(usize, 0), ctrl.emitPerimeterFireworkQuads(&buf, 100, 100, 90, 0, .{ 0, 0, 200, 200 }));
     try std.testing.expectEqual(@as(usize, 0), ctrl.emitPerimeterFireworkQuads(&buf, std.math.nan(f32), 100, 90, 4, .{ 0, 0, 200, 200 }));

@@ -122,8 +122,8 @@ pub const StratifiShell = struct {
     last_overlay_quads: usize = 0,
     matched_count: usize = DEFAULT_LAUNCHER_ITEMS.len,
     last_positioner_wire_len: usize = 0,
-    positioner_wire_buf: [256]u8 = undefined,
-    query_label_buf: [256]u8 = undefined,
+    positioner_wire_buf: [256]u8 = @splat(0),
+    query_label_buf: [256]u8 = @splat(0),
     deinitialized: bool = false,
 
     pub fn init(allocator: std.mem.Allocator) !StratifiShell {
@@ -194,17 +194,17 @@ pub const StratifiShell = struct {
 
     const FocusSnapshot = struct {
         const ScopeEntry = struct {
-            container_tid: [64]u8 = undefined,
+            container_tid: [64]u8 = @splat(0),
             container_len: usize = 0,
-            saved_tid: [64]u8 = undefined,
+            saved_tid: [64]u8 = @splat(0),
             saved_len: usize = 0,
             trap: bool = false,
             saved_visible: bool = false,
         };
 
-        scopes: [focus.MAX_SCOPES]ScopeEntry = undefined,
+        scopes: [focus.MAX_SCOPES]ScopeEntry = @splat(.{}),
         scope_len: usize = 0,
-        focused_tid: [64]u8 = undefined,
+        focused_tid: [64]u8 = @splat(0),
         focused_len: usize = 0,
         focused_visible: bool = false,
     };
@@ -519,7 +519,7 @@ pub const StratifiShell = struct {
         });
 
         const max_arena_quads: usize = 128;
-        var tmp_quads: [max_arena_quads]core.QuadInstance = undefined;
+        var tmp_quads: [max_arena_quads]core.QuadInstance = @splat(core.QuadInstance.empty);
         var bar_sdf_count: usize = 0;
 
         // 2. Centered Command-Palette Launcher Modal (when launcher_open)
@@ -690,7 +690,7 @@ pub const StratifiShell = struct {
         const launcher_icon_count = self.quads.items.len - before_launcher_icons;
 
         // Emit anchored dropdown overlay portal quads if open (physical pixels)
-        var overlay_buf: [overlay.MAX_OVERLAYS * 2]core.QuadInstance = undefined;
+        var overlay_buf: [overlay.MAX_OVERLAYS * 2]core.QuadInstance = @splat(core.QuadInstance.empty);
         const overlay_count = self.overlays.emitOverlayQuadsScaled(w, scene_h, scale, &overlay_buf);
         if (overlay_count > 0) {
             try self.quads.appendSlice(self.allocator, overlay_buf[0..overlay_count]);
@@ -793,7 +793,7 @@ pub fn main(init: std.process.Init) !void {
         }
     }
 
-    var out_buf: [4096]u8 = undefined;
+    var out_buf: [4096]u8 = @splat(0);
     var stdout_writer = std.Io.File.stdout().writerStreaming(init.io, &out_buf);
     const out = &stdout_writer.interface;
 
@@ -816,7 +816,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    var sock_buf: [128]u8 = undefined;
+    var sock_buf: [128]u8 = @splat(0);
     const sock_path = wayland.resolveSocketPath(xdg_runtime_dir, wayland_display, &sock_buf) catch |err| {
         try out.print(
             "Could not resolve Wayland socket ({s}); falling back to headless summary:\n",

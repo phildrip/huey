@@ -5,7 +5,7 @@ const tokens = @import("tokens.zig");
 
 test "Primitives: Badge, Separator, Progress, Spinner, Skeleton & Alert emit valid quads" {
     const tbl = tokens.TokenTable.nordDefault();
-    var quads: [64]core.QuadInstance = undefined;
+    var quads: [64]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 800, 800 };
 
     const n_badge = prim.emitBadge(.{ .variant = .success }, .{ .x = 10, .y = 10, .w = 60, .h = 24 }, 2.0, &tbl, &quads, clip);
@@ -45,7 +45,7 @@ test "Primitives: ToastQueue auto-dismisses after TTL and drops to 0% idle" {
 }
 
 test "Primitives: Car/Watch SDF icon set emits crisp lock/unlock/frunk/trunk/headlights/settings" {
-    var quads: [32]core.QuadInstance = undefined;
+    var quads: [32]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 466, 466 };
     const icons = [_]prim.CarIcon{ .lock, .unlock, .frunk, .trunk, .headlights, .key, .power, .settings };
     for (icons) |icon| {
@@ -106,7 +106,7 @@ test "Primitives H1/L6: ToastQueue UTF-8 codepoint-boundary truncation, FIFO evi
 
 test "Primitives M2: emitProgress handles 0, 0.02 tiny capsule, NaN, and Inf" {
     const tbl = tokens.TokenTable.nordDefault();
-    var quads: [8]core.QuadInstance = undefined;
+    var quads: [8]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 800, 800 };
     const rect = core.Rect{ .x = 10, .y = 20, .w = 100, .h = 8 };
 
@@ -128,7 +128,7 @@ test "Primitives M2: emitProgress handles 0, 0.02 tiny capsule, NaN, and Inf" {
 
 test "Primitives M4: emitSkeleton handles huge finite shimmer_phase without NaN" {
     const tbl = tokens.TokenTable.nordDefault();
-    var quads: [4]core.QuadInstance = undefined;
+    var quads: [4]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 800, 800 };
 
     for ([_]f32{ 1e38, -1e38, std.math.nan(f32), std.math.inf(f32) }) |phase| {
@@ -142,7 +142,7 @@ test "Primitives M4: emitSkeleton handles huge finite shimmer_phase without NaN"
 }
 
 test "Primitives M3: emitCarIcon on 1x1 and 1e-39 rects and short out_quads" {
-    var quads: [32]core.QuadInstance = undefined;
+    var quads: [32]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ -10, -10, 800, 800 };
     const icons = [_]prim.CarIcon{ .lock, .unlock, .frunk, .trunk, .headlights, .key, .power, .settings };
 
@@ -162,14 +162,14 @@ test "Primitives M3: emitCarIcon on 1x1 and 1e-39 rects and short out_quads" {
         }
     }
 
-    var short_quads: [1]core.QuadInstance = undefined;
+    var short_quads: [1]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n_short = prim.emitCarIcon(.settings, .{ .x = 10, .y = 10, .w = 24, .h = 24 }, 2.0, core.Nord.snow_storm_2, &short_quads, clip);
     try std.testing.expectEqual(@as(usize, 1), n_short);
 }
 
 test "Primitives M5/L7/L8: emitAlert on 0.5dp height, emitSpinner small rect & emitKbd" {
     const tbl = tokens.TokenTable.nordDefault();
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 800, 800 };
 
     // M5: 0.5dp alert height must never emit a stripe taller than the container

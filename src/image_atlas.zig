@@ -57,7 +57,7 @@ fn fnv1a64(bytes: []const u8) u64 {
 }
 
 pub fn builtinIconKey(icon: BuiltinIcon, size_px: u16) IconKey {
-    var buf: [48]u8 = undefined;
+    var buf: [48]u8 = @splat(0);
     const prefix = "huey:builtin:";
     const name = @tagName(icon);
     @memcpy(buf[0..prefix.len], prefix);

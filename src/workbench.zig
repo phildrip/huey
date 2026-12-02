@@ -191,7 +191,7 @@ pub const Workbench = struct {
         if (path.len == 0 or path.len >= 4096 or std.mem.indexOfScalar(u8, path, 0) != null) {
             return error.InvalidPath;
         }
-        var path_z_buf: [4096]u8 = undefined;
+        var path_z_buf: [4096]u8 = @splat(0);
         @memcpy(path_z_buf[0..path.len], path);
         path_z_buf[path.len] = 0;
         const path_z: [*:0]const u8 = @ptrCast(&path_z_buf);

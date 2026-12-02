@@ -129,7 +129,7 @@ test "LayoutArena.addNode and emitQuads sanitize NaN/Inf/out-of-range node color
     });
 
     arena.layout(100.0, 100.0);
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     const count = arena.emitQuads(&quads, 1.0);
     try std.testing.expect(count >= 2);
     for (quads[0..count]) |q| {
@@ -268,7 +268,7 @@ test "HeadlessSession.runDiagnostics low_contrast uses linear blending on transl
     });
 
     _ = session.step(16.67);
-    var diags: [16]headless.Diagnostic = undefined;
+    var diags: [16]headless.Diagnostic = @splat(headless.Diagnostic.empty);
     const n = session.runDiagnostics(&diags);
     for (diags[0..n]) |d| {
         if (std.mem.eql(u8, d.test_id, "translucent_card")) {

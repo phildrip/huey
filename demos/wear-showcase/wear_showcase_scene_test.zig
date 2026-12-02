@@ -142,7 +142,7 @@ test "WearShowcaseApp Tesla Key interactions: lock, trunk, frunk" {
     try std.testing.expectEqualStrings("UNLOCKED", arena.nodes.items(.sublabel)[hdr_1.index]);
 
     // Frame 0 bezel width starts pulsed at 5.0dp
-    var pulse_quads: [2048]core.QuadInstance = undefined;
+    var pulse_quads: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     const base_p0 = arena.emitQuads(&pulse_quads, 1.0);
     const total_p0 = app.emitPostQuads(&arena, &pulse_quads, base_p0, w, h, 1.0, null, 1);
     try std.testing.expectApproxEqAbs(@as(f32, 5.0), pulse_quads[total_p0 - 1].params[1], 0.1);
@@ -221,7 +221,7 @@ test "WearShowcaseApp Tesla Key interactions: lock, trunk, frunk" {
     try std.testing.expectEqualStrings("OPEN!", arena.nodes.items(.label)[frunk_open_node.index]);
     try std.testing.expectApproxEqAbs(core.Nord.aurora_green[0], arena.nodes.items(.fill)[frunk_open_node.index][0], 1e-5);
 
-    var fw_quads: [2048]core.QuadInstance = undefined;
+    var fw_quads: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     const base_fw = arena.emitQuads(&fw_quads, 1.0);
     const total_fw = app.emitPostQuads(&arena, &fw_quads, base_fw, w, h, 1.0, null, 3);
     try std.testing.expect(total_fw > base_fw + 10);
@@ -265,7 +265,7 @@ test "WearShowcaseApp Nord accent swatches, bezel ring, and OLED ambient transfo
     arena.layout(w, h);
 
     for (0..wear_showcase.ACCENTS.len) |i| {
-        var id_buf: [20]u8 = undefined;
+        var id_buf: [20]u8 = @splat(0);
         const aid = try std.fmt.bufPrint(&id_buf, "wear_accent_{d}", .{i});
         try std.testing.expect(try tapNode(&app, &arena, &router, aid, w, h));
         try std.testing.expectEqual(@as(u8, @intCast(i)), app.accent_idx);
@@ -290,7 +290,7 @@ test "WearShowcaseApp Nord accent swatches, bezel ring, and OLED ambient transfo
         arena.setScroll(app.scroll_container.?, 0.0, 140.0);
         arena.layout(w, h);
 
-        var quads: [2048]core.QuadInstance = undefined;
+        var quads: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
         const base_count = arena.emitQuadsWithAtlas(&quads, scale, &atlas, @intCast(i + 1));
         app.scroll_progress = 0.5;
         const total = app.emitPostQuads(&arena, &quads, base_count, w, h, scale, &atlas, @intCast(i + 1));
@@ -334,7 +334,7 @@ test "WearShowcaseApp Nord accent swatches, bezel ring, and OLED ambient transfo
     arena.setScroll(app.scroll_container.?, 0.0, 140.0);
     arena.layout(w, h);
 
-    var quads: [2048]core.QuadInstance = undefined;
+    var quads: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     const base_count = arena.emitQuadsWithAtlas(&quads, scale, &atlas, 10);
     const total = app.emitPostQuads(&arena, &quads, base_count, w, h, scale, &atlas, 10);
     try std.testing.expect(total > base_count);
@@ -460,7 +460,7 @@ test "WearShowcaseApp curved edge transform shrinks pole cards and scroll arc tr
     arena.setScroll(sc, 0.0, 140.0);
     arena.layout(w, h);
 
-    var quads_top: [2048]core.QuadInstance = undefined;
+    var quads_top: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     app.scroll_progress = 0.0;
     const base_0 = arena.emitQuads(&quads_top, scale);
     const total_0 = app.emitPostQuads(&arena, &quads_top, base_0, w, h, scale, null, 1);
@@ -474,7 +474,7 @@ test "WearShowcaseApp curved edge transform shrinks pole cards and scroll arc tr
     try std.testing.expect(quads_top[1].color[3] < 0.95);
 
     // Scroll progress 1.0 shifts thumb dots lower (higher y) than progress 0.0
-    var quads_bot: [2048]core.QuadInstance = undefined;
+    var quads_bot: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     app.scroll_progress = 1.0;
     const base_1 = arena.emitQuads(&quads_bot, scale);
     const total_1 = app.emitPostQuads(&arena, &quads_bot, base_1, w, h, scale, null, 2);

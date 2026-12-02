@@ -20,10 +20,14 @@ test "IPC bridge handles inspect, toggle, set_value, and rejects invalid/disable
     var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer aw.deinit();
     try ipc.handleRequestJson(std.testing.allocator, &arena, &fm, &tree, "{\"cmd\":\"inspect\"}", &aw.writer);
-    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, aw.written(), .{});
-    defer parsed.deinit();
-    try std.testing.expect(parsed.value.object.get("ok").?.bool);
-    try std.testing.expect(std.mem.indexOf(u8, aw.written(), "settings.gpu_cache") != null);
+    {
+        const resp1 = try aw.toOwnedSlice();
+        defer std.testing.allocator.free(resp1);
+        try std.testing.expect(std.mem.indexOf(u8, resp1, "settings.gpu_cache") != null);
+        var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, resp1, .{});
+        defer parsed.deinit();
+        try std.testing.expect(parsed.value.object.getPtr("ok").?.bool);
+    }
 
     // 2. Toggle via IPC mutates arena state cleanly
     aw.clearRetainingCapacity();
@@ -42,7 +46,7 @@ test "IPC bridge handles inspect, toggle, set_value, and rejects invalid/disable
 }
 
 test "IpcServer accepts real AF_UNIX client, serves NDJSON inspect + toggle, and cleans up socket" {
-    var path_buf: [96]u8 = undefined;
+    var path_buf: [96]u8 = @splat(0);
     const pid = std.os.linux.getpid();
     const path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_ipc_test_{d}.sock", .{pid}, 0);
 
@@ -71,7 +75,7 @@ test "IpcServer accepts real AF_UNIX client, serves NDJSON inspect + toggle, and
     defer std.testing.allocator.free(inspect_resp);
     var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, inspect_resp, .{});
     defer parsed.deinit();
-    try std.testing.expect(parsed.value.object.get("ok").?.bool);
+    try std.testing.expect(parsed.value.object.getPtr("ok").?.bool);
     try std.testing.expect(std.mem.indexOf(u8, inspect_resp, "ipc.btn") != null);
 
     // Double-deinit is safe and unlinks socket path
@@ -106,7 +110,7 @@ test "IPC bridge rejects malformed JSON, oversized requests, and unknown command
 
     // 3. Oversized request (> MAX_REQ_BYTES)
     aw.clearRetainingCapacity();
-    var big_buf: [ipc.MAX_REQ_BYTES + 64]u8 = undefined;
+    var big_buf: [ipc.MAX_REQ_BYTES + 64]u8 = @splat(0);
     @memset(&big_buf, 'a');
     try ipc.handleRequestJson(std.testing.allocator, &arena, &fm, &tree, &big_buf, &aw.writer);
     try std.testing.expect(std.mem.indexOf(u8, aw.written(), "\"ok\":false") != null);
@@ -119,13 +123,13 @@ test "IPC bridge rejects malformed JSON, oversized requests, and unknown command
     try std.testing.expect(std.mem.indexOf(u8, aw.written(), "unknown_cmd") != null);
 
     // 5. Oversized request over real AF_UNIX socket
-    var path_buf: [96]u8 = undefined;
+    var path_buf: [96]u8 = @splat(0);
     const pid = std.os.linux.getpid();
     const path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_ipc_oversize_{d}.sock", .{pid}, 0);
     var server = try ipc.IpcServer.bind(std.testing.allocator, path);
     defer server.deinit();
 
-    var big_line: [ipc.MAX_REQ_BYTES + 32]u8 = undefined;
+    var big_line: [ipc.MAX_REQ_BYTES + 32]u8 = @splat(0);
     @memset(big_line[0 .. big_line.len - 1], 'x');
     big_line[big_line.len - 1] = '\n';
     const big_resp = try ipc.sendClientCommand(std.testing.allocator, path, &big_line, &server, &arena, &fm, &tree);
@@ -152,7 +156,7 @@ test "IPC bridge rejects disabled and modal-trapped toggles and executes scroll 
     var tree = a11y.A11yTree.init(std.testing.allocator);
     defer tree.deinit();
 
-    var path_buf: [96]u8 = undefined;
+    var path_buf: [96]u8 = @splat(0);
     const pid = std.os.linux.getpid();
     const path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_ipc_scroll_{d}.sock", .{pid}, 0);
     var server = try ipc.IpcServer.bind(std.testing.allocator, path);
@@ -213,7 +217,7 @@ test "IPC bridge rejects disabled and modal-trapped toggles and executes scroll 
 
 test "IpcServer handles split slowloris framing, rejects EOF without newline, and evicts idle clients without blocking" {
     const linux = std.os.linux;
-    var path_buf: [96]u8 = undefined;
+    var path_buf: [96]u8 = @splat(0);
     const pid = linux.getpid();
     const path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_ipc_slowloris_{d}.sock", .{pid}, 0);
 
@@ -259,7 +263,7 @@ test "IpcServer handles split slowloris framing, rejects EOF without newline, an
     try std.testing.expectEqual(@as(usize, 1), try server.pollOnce(&arena, &fm, &tree));
     try std.testing.expect(arena.isChecked(t1).?);
 
-    var rbuf: [128]u8 = undefined;
+    var rbuf: [128]u8 = @splat(0);
     const rrc = linux.read(c1, &rbuf, rbuf.len);
     try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rrc));
     try std.testing.expect(std.mem.indexOf(u8, rbuf[0..@intCast(rrc)], "\"ok\":true") != null);
@@ -273,7 +277,7 @@ test "IpcServer handles split slowloris framing, rejects EOF without newline, an
     try std.testing.expect(arena.isChecked(t1).?); // still true, not toggled back!
 
     // 3. Stalled client eviction after bounded idle_polls
-    var stalled_fds: [8]i32 = undefined;
+    var stalled_fds: [8]i32 = @splat(-1);
     for (&stalled_fds) |*sfd| {
         sfd.* = try connectRaw(path);
     }
@@ -293,7 +297,7 @@ test "IpcServer handles split slowloris framing, rejects EOF without newline, an
 
 test "IpcServer.bind refuses to unlink regular files and enforces CRLF / MAX_REQ_BYTES boundary framing" {
     const linux = std.os.linux;
-    var reg_path_buf: [96]u8 = undefined;
+    var reg_path_buf: [96]u8 = @splat(0);
     const pid = linux.getpid();
     const reg_path = try std.fmt.bufPrintSentinel(&reg_path_buf, "/tmp/ziggui_not_a_sock_{d}", .{pid}, 0);
 
@@ -311,13 +315,13 @@ test "IpcServer.bind refuses to unlink regular files and enforces CRLF / MAX_REQ
     const check_rc = linux.openat(linux.AT.FDCWD, reg_path, .{ .ACCMODE = .RDONLY }, 0);
     try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(check_rc));
     const check_fd: i32 = @intCast(check_rc);
-    var check_buf: [16]u8 = undefined;
+    var check_buf: [16]u8 = @splat(0);
     const n_read: usize = @intCast(linux.read(check_fd, &check_buf, check_buf.len));
     _ = linux.close(check_fd);
     try std.testing.expectEqualStrings(sentinel, check_buf[0..n_read]);
 
     // Boundary framing tests: CRLF at 4096 bytes, empty "\n", and > MAX_REQ_BYTES without '\n'
-    var sock_path_buf: [96]u8 = undefined;
+    var sock_path_buf: [96]u8 = @splat(0);
     const sock_path = try std.fmt.bufPrintSentinel(&sock_path_buf, "/tmp/ziggui_ipc_crlf_{d}.sock", .{pid}, 0);
     var server = try ipc.IpcServer.bind(std.testing.allocator, sock_path);
     defer server.deinit();
@@ -338,7 +342,7 @@ test "IpcServer.bind refuses to unlink regular files and enforces CRLF / MAX_REQ
     try std.testing.expect(std.mem.indexOf(u8, empty_resp, "invalid_json") != null);
 
     // Exactly 4096-byte JSON + "\r\n" -> succeeds!
-    var max_crlf: [ipc.MAX_REQ_BYTES + 2]u8 = undefined;
+    var max_crlf: [ipc.MAX_REQ_BYTES + 2]u8 = @splat(0);
     const prefix = "{\"cmd\":\"toggle\",\"id\":\"ipc.btn\"";
     @memcpy(max_crlf[0..prefix.len], prefix);
     @memset(max_crlf[prefix.len .. ipc.MAX_REQ_BYTES - 1], ' ');
@@ -362,13 +366,13 @@ test "IpcServer.bind refuses to unlink regular files and enforces CRLF / MAX_REQ
     try std.testing.expectEqual(@as(usize, 0), try server.pollOnce(&arena, &fm, &tree));
     _ = linux.sendto(c_split, max_crlf[ipc.MAX_REQ_BYTES + 1 ..].ptr, 1, linux.MSG.NOSIGNAL, null, 0);
     try std.testing.expectEqual(@as(usize, 1), try server.pollOnce(&arena, &fm, &tree));
-    var split_rbuf: [128]u8 = undefined;
+    var split_rbuf: [128]u8 = @splat(0);
     const split_rrc = linux.read(c_split, &split_rbuf, split_rbuf.len);
     try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(split_rrc));
     try std.testing.expect(std.mem.indexOf(u8, split_rbuf[0..@intCast(split_rrc)], "\"ok\":true") != null);
 
     // > MAX_REQ_BYTES without '\n' -> request_too_large
-    var no_nl_over: [ipc.MAX_REQ_BYTES + 8]u8 = undefined;
+    var no_nl_over: [ipc.MAX_REQ_BYTES + 8]u8 = @splat(0);
     @memset(&no_nl_over, 'z');
     const over_resp = try ipc.sendClientCommand(std.testing.allocator, sock_path, &no_nl_over, &server, &arena, &fm, &tree);
     defer std.testing.allocator.free(over_resp);

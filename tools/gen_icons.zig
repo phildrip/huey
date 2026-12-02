@@ -20,7 +20,7 @@ fn renderHueyIcon(allocator: std.mem.Allocator, size: u32, round_wear: bool) ![]
     const w_f: f32 = @floatFromInt(size);
     const clip = [4]f32{ 0.0, 0.0, w_f, w_f };
 
-    var quads: [32]core.QuadInstance = undefined;
+    var quads: [32]core.QuadInstance = @splat(core.QuadInstance.empty);
     var qn: usize = 0;
 
     // 1. Background canvas (squircle for tablet/phone, circular OLED bezel for Wear OS)
@@ -160,7 +160,7 @@ fn writeFile(path: []const u8, bytes: []const u8) !void {
 
 pub fn main(init: std.process.Init) !void {
     const alloc = init.gpa;
-    var path_buf: [256]u8 = undefined;
+    var path_buf: [256]u8 = @splat(0);
 
     for (DENSITIES) |d| {
         // Tablet / Phone showcase icon

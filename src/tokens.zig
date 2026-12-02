@@ -366,8 +366,8 @@ pub fn writeTokenFile(path: [*:0]const u8, table: *const TokenTable) !void {
     const bytes = std.mem.asBytes(&copy);
 
     const pid = linux.getpid();
-    var tmp_buf: [4096]u8 = undefined;
-    var tmp_path: [*:0]const u8 = undefined;
+    var tmp_buf: [4096]u8 = @splat(0);
+    var tmp_path: [*:0]const u8 = "";
     var fd: i32 = -1;
     var attempts: usize = 0;
 
@@ -448,7 +448,7 @@ pub const MmapTokenBuffer = struct {
     }
 
     fn preadTokenTable(fd: i32) !TokenTable {
-        var candidate: TokenTable = undefined;
+        var candidate: TokenTable = std.mem.zeroes(TokenTable);
         const dst = std.mem.asBytes(&candidate);
         var total: usize = 0;
         while (total < dst.len) {
@@ -494,7 +494,7 @@ pub const MmapTokenBuffer = struct {
         };
         errdefer _ = linux.close(fd);
 
-        var st: KernelStat = undefined;
+        var st: KernelStat = std.mem.zeroes(KernelStat);
         if (linuxFstat(fd, &st) != .SUCCESS) {
             return error.StatFailed;
         }
@@ -571,7 +571,7 @@ pub const MmapTokenBuffer = struct {
     pub fn pollReload(self: *MmapTokenBuffer) bool {
         if (self.fd < 0 or self.mapped == null) return false;
 
-        var path_st: KernelStat = undefined;
+        var path_st: KernelStat = std.mem.zeroes(KernelStat);
         if (linuxFstatat(linux.AT.FDCWD, self.pathPtr(), &path_st, 0) != .SUCCESS) {
             return false;
         }
@@ -599,7 +599,7 @@ pub const MmapTokenBuffer = struct {
             return false;
         }
 
-        var fd_st: KernelStat = undefined;
+        var fd_st: KernelStat = std.mem.zeroes(KernelStat);
         if (linuxFstat(self.fd, &fd_st) != .SUCCESS) {
             return false;
         }

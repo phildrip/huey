@@ -76,7 +76,7 @@ test "SoA arena layout, zero-alloc quad emission, hit-testing, and zero-tick sle
     try std.testing.expectEqual(@as(f32, 84.0), s_rect.y); // 16 + 56 + 12
 
     // Zero-allocation emission into stack buffer
-    var quad_buf: [64]core.QuadInstance = undefined;
+    var quad_buf: [64]core.QuadInstance = @splat(core.QuadInstance.empty);
     const count = arena.emitQuads(&quad_buf, 2.0);
     try std.testing.expect(count >= 4); // root + toggle bg + toggle knob + slider bg + slider fill
 
@@ -113,7 +113,7 @@ test "emitQuads clamps cleanly when output buffer is smaller than scene" {
     _ = try arena.addChild(root, .{ .kind = .toggle, .role = .switch_control, .height = 48.0 });
     arena.layout(400.0, 400.0);
 
-    var tiny: [2]core.QuadInstance = undefined;
+    var tiny: [2]core.QuadInstance = @splat(core.QuadInstance.empty);
     const count = arena.emitQuads(&tiny, 2.0);
     try std.testing.expectEqual(@as(usize, 2), count);
 }
@@ -124,7 +124,7 @@ test "buildDemoScene emits >= 40 UberQuads cleanly and supports slider drag" {
     try core.buildDemoScene(&arena);
     arena.layout(768.0, 1024.0);
 
-    var quad_buf: [256]core.QuadInstance = undefined;
+    var quad_buf: [256]core.QuadInstance = @splat(core.QuadInstance.empty);
     const count = arena.emitQuads(&quad_buf, 2.0);
     try std.testing.expect(count >= 40);
     try std.testing.expect(count <= 256);
@@ -223,7 +223,7 @@ test "NaN, non-positive scale_factor, and excessive padding are sanitized cleanl
     try std.testing.expectEqual(@as(f32, 40.0), c_rect.x);
     try std.testing.expectEqual(@as(f32, 0.0), c_rect.w);
 
-    var quad_buf: [32]core.QuadInstance = undefined;
+    var quad_buf: [32]core.QuadInstance = @splat(core.QuadInstance.empty);
     // Non-finite or <= 0 scale_factor returns 0 quads without NaN
     try std.testing.expectEqual(@as(usize, 0), arena.emitQuads(&quad_buf, nan));
     try std.testing.expectEqual(@as(usize, 0), arena.emitQuads(&quad_buf, 0.0));
@@ -300,7 +300,7 @@ test "narrow toggle and slider sub-elements stay within widget rect bounds" {
     });
     arena.layout(24.0, 120.0);
 
-    var quad_buf: [32]core.QuadInstance = undefined;
+    var quad_buf: [32]core.QuadInstance = @splat(core.QuadInstance.empty);
     const count = arena.emitQuads(&quad_buf, 1.0);
     try std.testing.expect(count >= 2);
 
@@ -332,7 +332,7 @@ test "QUAD_MODE_* constants match UberQuad mode contract and keep 96-byte QuadIn
 }
 
 test "LayoutArena.pushQuad preserves rotated glyph/capsule bounds across clip boundaries and keeps negative glyph angle" {
-    var quads: [8]core.QuadInstance = undefined;
+    var quads: [8]core.QuadInstance = @splat(core.QuadInstance.empty);
     var count: usize = 0;
 
     // 40x8 horizontal capsule centered at (50, 50), rotated 90 deg -> vertical extents [46..54] x [30..70].

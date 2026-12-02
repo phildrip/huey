@@ -15,6 +15,13 @@ pub const Diagnostic = struct {
     id: core.NodeId,
     test_id: []const u8,
     value: f32 = 0.0,
+
+    pub const empty: Diagnostic = .{
+        .code = .overflow,
+        .id = .{ .index = 0, .gen = 0 },
+        .test_id = "",
+        .value = 0.0,
+    };
 };
 
 pub const Action = union(enum) {
@@ -42,13 +49,6 @@ pub const AtlasView = struct {
     height: u32,
 };
 
-const empty_quad: core.QuadInstance = .{
-    .pos_size = .{ 0.0, 0.0, 0.0, 0.0 },
-    .color = .{ 0.0, 0.0, 0.0, 0.0 },
-    .border_color = .{ 0.0, 0.0, 0.0, 0.0 },
-    .params = .{ 0.0, 0.0, 0.0, 0.0 },
-};
-
 pub const HeadlessSession = struct {
     allocator: std.mem.Allocator,
     arena: core.LayoutArena,
@@ -59,7 +59,7 @@ pub const HeadlessSession = struct {
     virtual_time_ms: f64 = 0.0,
     frame_count: u64 = 0,
     touch_profile: bool = false,
-    quad_buf: [2048]core.QuadInstance = @splat(empty_quad),
+    quad_buf: [2048]core.QuadInstance = @splat(core.QuadInstance.empty),
     last_quad_count: usize = 0,
     step_events: [128]events.UiEvent = @splat(events.UiEvent.empty),
     step_events_len: usize = 0,
@@ -362,7 +362,7 @@ pub const HeadlessSession = struct {
         try writer.writeAll("],");
 
         try writer.writeAll("\"diagnostics\":[");
-        var diags: [256]Diagnostic = undefined;
+        var diags: [256]Diagnostic = @splat(Diagnostic.empty);
         const n_diag = self.runDiagnostics(&diags);
         for (diags[0..n_diag], 0..) |d, i| {
             if (i > 0) try writer.writeAll(",");
@@ -537,7 +537,7 @@ pub fn encodePng(writer: anytype, width: u32, height: u32, rgba: []const u8) !vo
     try writer.writeAll(&png_sig);
 
     // IHDR
-    var ihdr: [13]u8 = undefined;
+    var ihdr: [13]u8 = @splat(0);
     std.mem.writeInt(u32, ihdr[0..4], width, .big);
     std.mem.writeInt(u32, ihdr[4..8], height, .big);
     ihdr[8] = 8; // bit depth
@@ -549,7 +549,7 @@ pub fn encodePng(writer: anytype, width: u32, height: u32, rgba: []const u8) !vo
 
     // IDAT (zlib stored deflate blocks, streamed in O(1) memory)
     const idat_len: u32 = @intCast(idat_len_u64);
-    var len_be: [4]u8 = undefined;
+    var len_be: [4]u8 = @splat(0);
     std.mem.writeInt(u32, &len_be, idat_len, .big);
     try writer.writeAll(&len_be);
 
@@ -616,12 +616,12 @@ pub fn encodePng(writer: anytype, width: u32, height: u32, rgba: []const u8) !vo
     }
 
     const adler32: u32 = (adler_s2 << 16) | adler_s1;
-    var adler_be: [4]u8 = undefined;
+    var adler_be: [4]u8 = @splat(0);
     std.mem.writeInt(u32, &adler_be, adler32, .big);
     try writer.writeAll(&adler_be);
     crc.update(&adler_be);
 
-    var crc_be: [4]u8 = undefined;
+    var crc_be: [4]u8 = @splat(0);
     std.mem.writeInt(u32, &crc_be, crc.final(), .big);
     try writer.writeAll(&crc_be);
 
@@ -647,7 +647,7 @@ fn adlerUpdate(s1: *u32, s2: *u32, data: []const u8) void {
 }
 
 fn writePngChunk(writer: anytype, chunk_type: *const [4]u8, data: []const u8) !void {
-    var len_be: [4]u8 = undefined;
+    var len_be: [4]u8 = @splat(0);
     std.mem.writeInt(u32, &len_be, @intCast(data.len), .big);
     try writer.writeAll(&len_be);
     try writer.writeAll(chunk_type);
@@ -659,7 +659,7 @@ fn writePngChunk(writer: anytype, chunk_type: *const [4]u8, data: []const u8) !v
     if (data.len > 0) {
         crc.update(data);
     }
-    var crc_be: [4]u8 = undefined;
+    var crc_be: [4]u8 = @splat(0);
     std.mem.writeInt(u32, &crc_be, crc.final(), .big);
     try writer.writeAll(&crc_be);
 }
@@ -691,7 +691,7 @@ fn compositeOver(fg: core.Color, bg: core.Color) core.Color {
 }
 
 fn resolveEffectiveBg(node_idx: u16, parents: []const ?u16, fills: []const core.Color) core.Color {
-    var chain: [64]u16 = undefined;
+    var chain: [64]u16 = @splat(0);
     var chain_len: usize = 0;
     var base_bg = core.Nord.polar_night_0;
 

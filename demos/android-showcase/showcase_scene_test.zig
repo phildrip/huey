@@ -126,8 +126,8 @@ test "ShowcaseApp scroll tab has 16 cards, toggles, and scrollable content" {
     try std.testing.expect(content_h > body_rect.h);
 
     for (0..16) |i| {
-        var cbuf: [16]u8 = undefined;
-        var tbuf: [24]u8 = undefined;
+        var cbuf: [16]u8 = @splat(0);
+        var tbuf: [24]u8 = @splat(0);
         const cid = try std.fmt.bufPrint(&cbuf, "card_{d}", .{i});
         const tid = try std.fmt.bufPrint(&tbuf, "card_toggle_{d}", .{i});
         try std.testing.expect(arena.findByTestId(cid) != null);
@@ -164,7 +164,7 @@ test "ShowcaseApp widgets tab: theme accents, counter, live slider drag, and Wea
 
     // Theme switching through all 4 Nord accents (Oklab color morph)
     for (0..showcase.ACCENTS.len) |i| {
-        var abuf: [16]u8 = undefined;
+        var abuf: [16]u8 = @splat(0);
         const aid = try std.fmt.bufPrint(&abuf, "accent_{d}", .{i});
         try std.testing.expect(try tapNode(&app, &arena, &router, aid, w, h));
         try std.testing.expectEqual(@as(u8, @intCast(i)), app.accent_idx);
@@ -240,7 +240,7 @@ test "ShowcaseApp widgets tab: theme accents, counter, live slider drag, and Wea
     try std.testing.expect(try tapNode(&app, &arena, &router, "wear_ambient", w, h));
     try std.testing.expect(app.wear_ambient);
 
-    var quads: [2048]core.QuadInstance = undefined;
+    var quads: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     const base_count = arena.emitQuads(&quads, 1.0);
     const total = app.emitPostQuads(&arena, &quads, base_count, w, h, 1.0, null, 1);
     try std.testing.expect(total >= base_count);
@@ -287,7 +287,7 @@ test "ShowcaseApp wear_ambient does not corrupt header/tabs when scrolled behind
     arena.setScroll(sc, 0.0, 480.0);
     arena.layout(w, h);
 
-    var quads: [2048]core.QuadInstance = undefined;
+    var quads: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     const base_count = arena.emitQuads(&quads, 1.0);
     _ = app.emitPostQuads(&arena, &quads, base_count, w, h, 1.0, null, 1);
 
@@ -353,7 +353,7 @@ test "ShowcaseApp popups tab: corner anchor edge flipping, modal backdrop, outsi
 
     // Emit post quads with atlas and verify overlay + glyph quads stay inside popup rect & escape body scissor
     app.hud_budget = false;
-    var quads: [2048]core.QuadInstance = undefined;
+    var quads: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     const base_count = arena.emitQuadsWithAtlas(&quads, 2.0, &atlas, 1);
     const total = app.emitPostQuads(&arena, &quads, base_count, w, h, 2.0, &atlas, 1);
     try std.testing.expect(total > base_count + 1);
@@ -427,7 +427,7 @@ test "ShowcaseApp hud tab toggles and emitPostQuads bounds, targets, and budget 
     try std.testing.expect(app.hud_targets);
     try std.testing.expect(app.hud_budget);
 
-    var quads: [2048]core.QuadInstance = undefined;
+    var quads: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     const base_count = arena.emitQuads(&quads, 2.0);
 
     // Under budget -> green bar, and budget bar sits above header.stats (no overlap)
@@ -442,7 +442,7 @@ test "ShowcaseApp hud tab toggles and emitPostQuads bounds, targets, and budget 
     try std.testing.expect(bar_ok.pos_size[1] + bar_ok.pos_size[3] < stats_r.y * 2.0);
 
     // Tight buffer reserves 2 slots for hud_budget instead of starving it
-    var tight_quads: [64]core.QuadInstance = undefined;
+    var tight_quads: [64]core.QuadInstance = @splat(core.QuadInstance.empty);
     @memset(&tight_quads, .{
         .pos_size = .{ 0, 0, 0, 0 },
         .color = core.Nord.transparent,
@@ -481,7 +481,7 @@ test "ShowcaseApp gliding active tab underline and bouncy popup scale-in animati
     try app.buildScene(&arena, w, h);
     arena.layout(w, h);
 
-    var quads: [2048]core.QuadInstance = undefined;
+    var quads: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     const base0 = arena.emitQuads(&quads, 1.0);
     const total0 = app.emitPostQuads(&arena, &quads, base0, w, h, 1.0, null, 1);
     try std.testing.expectEqual(base0 + 1, total0);
@@ -558,7 +558,7 @@ test "ShowcaseApp adversarial regressions: immediate tab wake, resize snap, live
     const h: f32 = 892.0;
     try app.buildScene(&arena, w, h);
     arena.layout(w, h);
-    var quads: [2048]core.QuadInstance = undefined;
+    var quads: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     _ = app.emitPostQuads(&arena, &quads, arena.emitQuads(&quads, 1.0), w, h, 1.0, &atlas, 1);
     try std.testing.expect(!app.isAnimating());
 
@@ -603,7 +603,7 @@ test "ShowcaseApp adversarial regressions: immediate tab wake, resize snap, live
     try std.testing.expect(found_modal_surface);
 
     // 4. Finding #4: Tight buffer where modal needs 2 slots and only 1 slot remains before hud_limit -> NO orphan glyph quads!
-    var tight_quads: [64]core.QuadInstance = undefined;
+    var tight_quads: [64]core.QuadInstance = @splat(core.QuadInstance.empty);
     app.hud_budget = true;
     // start_idx = 60, len = 64 -> budget reserves 2 (62..64), tab_indicator takes 60, leaving 1 slot (61..62) -> ov_n == 0!
     const tight_total = app.emitPostQuads(&arena, &tight_quads, 60, w_wide, h, 1.0, &atlas, 5);
@@ -701,7 +701,7 @@ test "ShowcaseApp narrow Wear OS 200x200 and landscape 640x360 layouts + NaN san
     _ = app.handleUiEvent(.{ .clicked = .{ .id = .{ .index = 0, .gen = 1 }, .test_id = "pop_tl" } }, 0.0, 0.0);
     try std.testing.expectEqual(@as(usize, 0), app.overlays.activeCount());
 
-    var quads: [128]core.QuadInstance = undefined;
+    var quads: [128]core.QuadInstance = @splat(core.QuadInstance.empty);
     try std.testing.expectEqual(@as(usize, 128), app.emitPostQuads(&arena, &quads, 999, 200.0, 200.0, 1.0, null, 1));
     try std.testing.expectEqual(@as(usize, 0), app.emitPostQuads(&arena, &quads, 0, std.math.nan(f32), 200.0, 1.0, null, 1));
 }
@@ -813,7 +813,7 @@ test "ShowcaseApp widgets Wear OS preview: wear_frunk 1.5s hold-to-confirm, 360 
 
     const bezel_r = arena.getRect(arena.findByTestId("wear_bezel").?).?;
     const body_r = arena.getRect(arena.findByTestId("showcase.body").?).?;
-    var quads: [2048]core.QuadInstance = undefined;
+    var quads: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     const base_count = arena.emitQuads(&quads, scale);
     const total_fw = app.emitPostQuads(&arena, &quads, base_count, w, h, scale, null, 1);
     try std.testing.expect(total_fw > base_count + 10);
@@ -964,7 +964,7 @@ test "ShowcaseApp Kit tab: theme presets, VIN TextInput + keycodes, controls, to
     // 4. emitPostQuads renders Checkbox/Switch/Radio/Progress/Spinner/Skeleton/Alert/Badge/Toast + all 8 CarIcons
     try std.testing.expect(try tapNode(&app, &arena, &router, "kit_vin_box", w, h));
     app.hud_budget = false;
-    var quads: [2048]core.QuadInstance = undefined;
+    var quads: [2048]core.QuadInstance = @splat(core.QuadInstance.empty);
     const base_count = arena.emitQuadsWithAtlas(&quads, 2.0, &atlas, 1);
     const total = app.emitPostQuads(&arena, &quads, base_count, w, h, 2.0, &atlas, 1);
     // Should include tab indicator + badge (+text) + caret + checkbox(2) + switch(2) + 3 radios(4) + progress(2) + spinner(8) + skeleton(1) + alert(2+text) + 8 icons(>=24) + toast(1+text)

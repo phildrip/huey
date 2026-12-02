@@ -80,7 +80,7 @@ test "Hierarchical clip_children intersects nested clip_rects, culls offscreen q
     try std.testing.expectEqual(@as(?core.NodeId, item2), arena.hitTest(100.0, 80.0));
 
     // Emitted quads for scroller children carry physical clip_rect = (40, 40, 560, 240) at scale=2.0
-    var buf: [64]core.QuadInstance = undefined;
+    var buf: [64]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n = arena.emitQuads(&buf, 2.0);
     try std.testing.expect(n >= 4);
     var saw_clipped_child = false;
@@ -172,7 +172,7 @@ test "setScroll, getScroll, grandchild scroll inheritance, and nested clip inter
     // Nested clip intersection at scale 1.0:
     // outer: [10, 10, 190, 110]
     // inner: [5, -10, 185, 110] -> intersected: [10, 10, 185, 110]
-    var buf: [32]core.QuadInstance = undefined;
+    var buf: [32]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n = arena.emitQuads(&buf, 1.0);
     var saw_leaf = false;
     for (buf[0..n]) |q| {
@@ -254,7 +254,7 @@ test "ImeState handles UTF-8 clamping, empty preedit, and caretRect" {
     try std.testing.expect(!state.composing);
 
     // 255 ASCII bytes + 3-byte UTF-8 char ("你") = 258 bytes -> clamped cleanly to 255 bytes
-    var long_buf: [258]u8 = undefined;
+    var long_buf: [258]u8 = @splat(0);
     @memset(long_buf[0..255], 'a');
     @memcpy(long_buf[255..258], "你");
     state.setPreedit(&long_buf, 1000, 1000);
@@ -294,7 +294,7 @@ test "ImeState regression: strict UTF-8 prefix, reversed cursor range, commit em
     try std.testing.expect(std.unicode.utf8ValidateSlice(state.preeditText()));
     try std.testing.expectEqualStrings("hi", state.preeditText());
 
-    var emoji_edge: [258]u8 = undefined;
+    var emoji_edge: [258]u8 = @splat(0);
     @memset(emoji_edge[0..254], 'a');
     @memcpy(emoji_edge[254..258], "\xF0\x9F\x98\x80"); // 4-byte emoji spanning 254..258
     state.setPreedit(&emoji_edge, 300, 100);

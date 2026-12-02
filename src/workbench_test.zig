@@ -64,7 +64,7 @@ test "Workbench: debug HUD emits layout-bounds & hit-target overlay quads when t
 test "Workbench: mmap token file hot-reload updates generation and re-renders" {
     const alloc = std.testing.allocator;
 
-    var path_buf: [256]u8 = undefined;
+    var path_buf: [256]u8 = @splat(0);
     const tmp_path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_wb_test_{d}.tok", .{std.os.linux.getpid()}, 0);
     defer _ = std.os.linux.unlink(tmp_path.ptr);
 
@@ -243,7 +243,7 @@ test "Workbench: double pollTokenReload, error atomicity, embedded NUL path, and
     try std.testing.expectError(error.InvalidViewport, workbench.Workbench.init(alloc, 0, 100));
     try std.testing.expectError(error.InvalidViewport, workbench.Workbench.init(alloc, std.math.nan(f32), 100));
 
-    var path_buf: [256]u8 = undefined;
+    var path_buf: [256]u8 = @splat(0);
     const tmp_path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_wb_adv_{d}.tok", .{std.os.linux.getpid()}, 0);
     defer _ = std.os.linux.unlink(tmp_path.ptr);
 
@@ -299,7 +299,7 @@ test "Workbench: OOM atomicity on loadSceneJson, attachTokenFile, pollTokenReloa
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = std.math.maxInt(usize) });
     const alloc = failing.allocator();
 
-    var path_buf: [256]u8 = undefined;
+    var path_buf: [256]u8 = @splat(0);
     const tmp_path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_wb_oom_{d}.tok", .{std.os.linux.getpid()}, 0);
     defer _ = std.os.linux.unlink(tmp_path.ptr);
 

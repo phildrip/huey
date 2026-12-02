@@ -750,7 +750,7 @@ pub fn emitCarIcon(
 
 test "primitives: Badge variants, Separator orientations & Kbd bevel" {
     const tbl = tokens.TokenTable.nordDefault();
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 800, 800 };
 
     const variants = [_]BadgeVariant{ .default, .secondary, .success, .warning, .destructive, .outline };
@@ -770,7 +770,7 @@ test "primitives: Badge variants, Separator orientations & Kbd bevel" {
 
 test "primitives: Progress clamping, Skeleton shimmer, Alert variants & sanitization" {
     const tbl = tokens.TokenTable.nordDefault();
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 800, 800 };
 
     try std.testing.expectEqual(@as(usize, 1), emitProgress(-0.5, .{ .x = 0, .y = 0, .w = 100, .h = 8 }, 2.0, &tbl, &quads, clip));
@@ -822,7 +822,7 @@ test "primitives: ToastQueue capacity, truncation, non-finite dt & clear" {
 }
 
 test "primitives: CarIcon quads carry AMBIENT_FG_SDF_MODE and survive ambient transform" {
-    var quads: [32]core.QuadInstance = undefined;
+    var quads: [32]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 466, 466 };
     for ([_]CarIcon{ .lock, .unlock, .frunk, .trunk, .headlights, .key, .power, .settings }) |icon| {
         const n = emitCarIcon(icon, .{ .x = 20, .y = 20, .w = 28, .h = 28 }, 2.0, core.Nord.snow_storm_2, &quads, clip);

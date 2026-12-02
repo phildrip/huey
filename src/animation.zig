@@ -179,8 +179,8 @@ pub const SpringState = struct {
         const w0: f64 = @sqrt(k / m);
         const zeta: f64 = c / (2.0 * @sqrt(k * m));
 
-        var x: f64 = undefined;
-        var v: f64 = undefined;
+        var x: f64 = 0.0;
+        var v: f64 = 0.0;
 
         if (zeta < 1.0 - 1.0e-6) {
             // Underdamped
@@ -348,7 +348,7 @@ pub fn lerpColorOklab(a: core.Color, b: core.Color, t_raw: f32) core.Color {
 /// Computes a deterministic 64-bit Wyhash key from widget `id` and property `prop`.
 pub fn hashKey(id: []const u8, prop: []const u8) u64 {
     var hasher = std.hash.Wyhash.init(0);
-    var len_buf: [8]u8 = undefined;
+    var len_buf: [8]u8 = @splat(0);
     std.mem.writeInt(u64, &len_buf, @intCast(id.len), .little);
     hasher.update(&len_buf);
     hasher.update(id);

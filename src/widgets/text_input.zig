@@ -79,7 +79,7 @@ fn insertWithConfig(editor: *text_edit.TextEditor, cfg: TextInputConfig, s: []co
     }
 
     const max_out = @min(avail_bytes, s.len);
-    var stack_buf: [512]u8 = undefined;
+    var stack_buf: [512]u8 = @splat(0);
     const heap_buf: ?[]u8 = if (max_out > stack_buf.len)
         try editor.allocator.alloc(u8, max_out)
     else
@@ -789,7 +789,7 @@ test "TextInput: selection quad, blink edge cases, editing ops, and idempotent d
     try std.testing.expectEqualStrings("lo", inp.editor.selectedText());
 
     const tbl = tokens.TokenTable.nordDefault();
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n = inp.emitQuads(.{ .x = 10, .y = 10, .w = 200, .h = 40 }, 2.0, &tbl, &quads, .{ 0, 0, 800, 800 });
     try std.testing.expectEqual(@as(usize, 3), n); // box + selection + caret
 
@@ -815,9 +815,9 @@ test "TextInput: password masking clamps to out_buf and counts codepoints" {
     var pw = try TextInput.init(alloc, .{ .password = true });
     defer pw.deinit();
     try pw.insertText("a€b");
-    var small: [2]u8 = undefined;
+    var small: [2]u8 = @splat(0);
     try std.testing.expectEqualStrings("**", pw.displayText(&small));
-    var exact: [8]u8 = undefined;
+    var exact: [8]u8 = @splat(0);
     try std.testing.expectEqualStrings("***", pw.displayText(&exact));
 }
 
@@ -831,7 +831,7 @@ test "InputOtp & FieldSpec edge cases" {
     try std.testing.expectEqualStrings("", otp.slice());
 
     const tbl = tokens.TokenTable.nordDefault();
-    var quads: [32]core.QuadInstance = undefined;
+    var quads: [32]core.QuadInstance = @splat(core.QuadInstance.empty);
     otp.paste("123");
     const n = otp.emitQuads(.{ .x = 0, .y = 0, .w = 300, .h = 44 }, 2.0, &tbl, &quads, .{ 0, 0, 800, 800 });
     try std.testing.expectEqual(@as(usize, 15), n); // 12 cells + 3 dots

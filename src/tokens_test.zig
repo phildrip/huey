@@ -22,7 +22,7 @@ test "TokenTable compiles Oklab tokens, resolves scoped pseudostates, and packs 
 }
 
 test "MmapTokenBuffer hot-reloads updated token tables from disk with magic/version validation" {
-    var path_buf: [128]u8 = undefined;
+    var path_buf: [128]u8 = @splat(0);
     const path = makePidPath(&path_buf, "hotreload");
     var t1 = tokens.TokenTable.nordDefault();
     t1.version = 1;
@@ -154,7 +154,7 @@ test "TokenTable.isValid enforces strict Oklab/geometry bounds and authenticates
 }
 
 test "MmapTokenBuffer rejects corrupt/bad-magic files on open and handles in-place overwrites on pollReload" {
-    var bad_path_buf: [128]u8 = undefined;
+    var bad_path_buf: [128]u8 = @splat(0);
     const bad_path = makePidPath(&bad_path_buf, "bad");
     defer _ = std.os.linux.unlink(bad_path);
 
@@ -183,7 +183,7 @@ test "MmapTokenBuffer rejects corrupt/bad-magic files on open and handles in-pla
     try std.testing.expectError(error.InvalidTokenTable, tokens.MmapTokenBuffer.open(bad_path));
 
     // 5. pollReload ignores corrupt overwrite (in-place and via atomic rename) and preserves previous valid table
-    var reload_path_buf: [128]u8 = undefined;
+    var reload_path_buf: [128]u8 = @splat(0);
     const reload_path = makePidPath(&reload_path_buf, "corrupt_reload");
     defer _ = std.os.linux.unlink(reload_path);
 
@@ -227,7 +227,7 @@ test "MmapTokenBuffer rejects corrupt/bad-magic files on open and handles in-pla
 }
 
 test "MmapTokenBuffer double close is safe" {
-    var path_buf: [128]u8 = undefined;
+    var path_buf: [128]u8 = @splat(0);
     const path = makePidPath(&path_buf, "double_close");
     const t = tokens.TokenTable.nordDefault();
     try tokens.writeTokenFile(path, &t);

@@ -28,7 +28,7 @@ test "AsyncWakeQueue delivers multi-producer background messages and wakes Linux
 
     // Drain wakeup fd (non-blocking) and all 32 messages
     try std.testing.expect(q.acknowledgeWake());
-    var out: [64]aq.AsyncMessage = undefined;
+    var out: [64]aq.AsyncMessage = @splat(.{});
     const n = q.drain(&out);
     try std.testing.expectEqual(@as(usize, 32), n);
 
@@ -82,13 +82,13 @@ test "AsyncWakeQueue preserves FIFO order across partial drains and wrap-around"
     try std.testing.expectEqual(@as(usize, 0), q.drain(&empty_out));
     try std.testing.expectEqual(@as(usize, 5), q.pendingCount());
 
-    var batch1: [2]aq.AsyncMessage = undefined;
+    var batch1: [2]aq.AsyncMessage = @splat(.{});
     try std.testing.expectEqual(@as(usize, 2), q.drain(&batch1));
     try std.testing.expectEqual(@as(u32, 10), batch1[0].tag);
     try std.testing.expectEqual(@as(u32, 11), batch1[1].tag);
     try std.testing.expectEqual(@as(usize, 3), q.pendingCount());
 
-    var batch2: [4]aq.AsyncMessage = undefined;
+    var batch2: [4]aq.AsyncMessage = @splat(.{});
     try std.testing.expectEqual(@as(usize, 3), q.drain(&batch2));
     try std.testing.expectEqual(@as(u32, 12), batch2[0].tag);
     try std.testing.expectEqual(@as(u32, 13), batch2[1].tag);
@@ -100,7 +100,7 @@ test "AsyncWakeQueue preserves FIFO order across partial drains and wrap-around"
     while (round < aq.CAPACITY + 20) : (round += 1) {
         try std.testing.expect(q.push(.{ .tag = round, .u64_val = round * 2 }));
         try std.testing.expectEqual(@as(usize, 1), q.pendingCount());
-        var single: [1]aq.AsyncMessage = undefined;
+        var single: [1]aq.AsyncMessage = @splat(.{});
         try std.testing.expectEqual(@as(usize, 1), q.drain(&single));
         try std.testing.expectEqual(round, single[0].tag);
         try std.testing.expectEqual(@as(u64, round * 2), single[0].u64_val);
@@ -119,7 +119,7 @@ test "partial drain re-signals eventfd so poll sees POLLIN and acknowledgeWake r
 
     // Consume initial wake, then drain only 2 of 5 items
     try std.testing.expect(q.acknowledgeWake());
-    var partial: [2]aq.AsyncMessage = undefined;
+    var partial: [2]aq.AsyncMessage = @splat(.{});
     try std.testing.expectEqual(@as(usize, 2), q.drain(&partial));
     try std.testing.expectEqual(@as(usize, 3), q.pendingCount());
 
@@ -136,7 +136,7 @@ test "partial drain re-signals eventfd so poll sees POLLIN and acknowledgeWake r
     try std.testing.expect(q.acknowledgeWake());
 
     // Drain remaining 3 items -> wakeFd is now quiet
-    var rest: [4]aq.AsyncMessage = undefined;
+    var rest: [4]aq.AsyncMessage = @splat(.{});
     try std.testing.expectEqual(@as(usize, 3), q.drain(&rest));
     try std.testing.expectEqual(@as(usize, 0), q.pendingCount());
     try std.testing.expect(!q.acknowledgeWake());
@@ -181,7 +181,7 @@ test "AsyncWakeQueue concurrent producers and polling consumer lose zero wakeups
         try std.testing.expect(rc > 0);
         try std.testing.expect(q.acknowledgeWake());
 
-        var batch: [16]aq.AsyncMessage = undefined;
+        var batch: [16]aq.AsyncMessage = @splat(.{});
         const n = q.drain(&batch);
         for (batch[0..n]) |msg| {
             tag_sum += msg.tag;
@@ -234,7 +234,7 @@ test "AsyncWakeQueue post-overflow drain and re-push preserves FIFO order" {
     try std.testing.expectEqual(aq.CAPACITY, q.pendingCount());
 
     // Drain all CAPACITY items and verify FIFO 0..CAPACITY-1
-    var drained: [aq.CAPACITY]aq.AsyncMessage = undefined;
+    var drained: [aq.CAPACITY]aq.AsyncMessage = @splat(.{});
     try std.testing.expectEqual(aq.CAPACITY, q.drain(&drained));
     try std.testing.expectEqual(@as(usize, 0), q.pendingCount());
     for (drained, 0..) |msg, idx| {
@@ -250,7 +250,7 @@ test "AsyncWakeQueue post-overflow drain and re-push preserves FIFO order" {
     try std.testing.expectEqual(@as(usize, 8), q.pendingCount());
     try std.testing.expect(q.acknowledgeWake());
 
-    var out: [8]aq.AsyncMessage = undefined;
+    var out: [8]aq.AsyncMessage = @splat(.{});
     try std.testing.expectEqual(@as(usize, 8), q.drain(&out));
     for (out, 0..) |msg, idx| {
         try std.testing.expectEqual(@as(u32, 9000 + @as(u32, @intCast(idx))), msg.tag);

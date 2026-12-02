@@ -7,7 +7,7 @@ test "ImageAtlas packs RGBA8 icons, tracks memory budget, and evicts LRU entries
     defer atlas.deinit();
     try std.testing.expectEqual(@as(usize, 128 * 128 * 4), atlas.memoryBytes());
 
-    var px: [32 * 32 * 4]u8 = undefined;
+    var px: [32 * 32 * 4]u8 = @splat(0);
     @memset(&px, 0xFF);
 
     const k0 = ia.IconKey{ .id_hash = 100, .size_px = 32 };
@@ -47,7 +47,7 @@ test "ImageAtlas ImageTooLarge error preserves existing cached entries and state
     var atlas = try ia.ImageAtlas.init(std.testing.allocator, 64, 64);
     defer atlas.deinit();
 
-    var small_px: [16 * 16 * 4]u8 = undefined;
+    var small_px: [16 * 16 * 4]u8 = @splat(0);
     @memset(&small_px, 0xAB);
 
     const k1 = ia.IconKey{ .id_hash = 1, .size_px = 16 };
@@ -61,7 +61,7 @@ test "ImageAtlas ImageTooLarge error preserves existing cached entries and state
     const epoch_before = atlas.repack_epoch;
 
     // 63x16 exceeds 64 - 2 = 62 max inner width due to 1px border padding
-    var too_wide: [63 * 16 * 4]u8 = undefined;
+    var too_wide: [63 * 16 * 4]u8 = @splat(0);
     @memset(&too_wide, 0xFF);
     const k_big = ia.IconKey{ .id_hash = 999, .size_px = 63 };
     try std.testing.expectError(error.ImageTooLarge, atlas.insertRgba(k_big, 63, 16, &too_wide, 2));
@@ -95,7 +95,7 @@ test "ImageAtlas in-place update of existing key overwrites pixels without repac
     var atlas = try ia.ImageAtlas.init(std.testing.allocator, 64, 64);
     defer atlas.deinit();
 
-    var px_a: [12 * 12 * 4]u8 = undefined;
+    var px_a: [12 * 12 * 4]u8 = @splat(0);
     for (0..12 * 12) |i| {
         px_a[i * 4 + 0] = 10;
         px_a[i * 4 + 1] = 20;
@@ -110,7 +110,7 @@ test "ImageAtlas in-place update of existing key overwrites pixels without repac
     const epoch_before = atlas.repack_epoch;
     const evictions_before = atlas.eviction_count;
 
-    var px_b: [12 * 12 * 4]u8 = undefined;
+    var px_b: [12 * 12 * 4]u8 = @splat(0);
     for (0..12 * 12) |i| {
         px_b[i * 4 + 0] = 200;
         px_b[i * 4 + 1] = 150;
@@ -213,8 +213,8 @@ test "ImageAtlas LRU eviction preserves recently accessed and current-frame entr
     var atlas = try ia.ImageAtlas.init(std.testing.allocator, 66, 66);
     defer atlas.deinit();
 
-    var px_keep: [30 * 30 * 4]u8 = undefined;
-    var px_old: [30 * 30 * 4]u8 = undefined;
+    var px_keep: [30 * 30 * 4]u8 = @splat(0);
+    var px_old: [30 * 30 * 4]u8 = @splat(0);
     @memset(&px_keep, 0xCC);
     @memset(&px_old, 0x33);
 
@@ -249,13 +249,13 @@ test "ImageAtlas replacing sole entry with different dimensions succeeds cleanly
     var atlas = try ia.ImageAtlas.init(std.testing.allocator, 64, 64);
     defer atlas.deinit();
 
-    var px40: [40 * 40 * 4]u8 = undefined;
+    var px40: [40 * 40 * 4]u8 = @splat(0);
     @memset(&px40, 0xAA);
     const k = ia.IconKey{ .id_hash = 555, .size_px = 40 };
     _ = try atlas.insertRgba(k, 40, 40, &px40, 1);
 
     // Replace sole entry with 32x32 (previously would have failed to fit beside 40x40 on 64x64!)
-    var px32: [32 * 32 * 4]u8 = undefined;
+    var px32: [32 * 32 * 4]u8 = @splat(0);
     @memset(&px32, 0x55);
     const uv32 = try atlas.insertRgba(k, 32, 32, &px32, 2);
     try std.testing.expect(uv32[2] > uv32[0] and uv32[3] > uv32[1]);
@@ -270,18 +270,18 @@ test "ImageAtlas replacing sole entry with different dimensions succeeds cleanly
 }
 
 test "ImageAtlas OOM during insertRgba replacement preserves previous entry and pixels intact" {
-    var backing_buf: [256 * 1024]u8 = undefined;
+    var backing_buf: [256 * 1024]u8 = @splat(0);
     var fba = std.heap.FixedBufferAllocator.init(&backing_buf);
     var fail_alloc = std.testing.FailingAllocator.init(fba.allocator(), .{});
 
     var atlas = try ia.ImageAtlas.init(fail_alloc.allocator(), 64, 64);
     defer atlas.deinit();
 
-    var px1: [30 * 30 * 4]u8 = undefined;
+    var px1: [30 * 30 * 4]u8 = @splat(0);
     @memset(&px1, 0x11);
-    var px2: [30 * 30 * 4]u8 = undefined;
+    var px2: [30 * 30 * 4]u8 = @splat(0);
     @memset(&px2, 0x22);
-    var px3: [30 * 30 * 4]u8 = undefined;
+    var px3: [30 * 30 * 4]u8 = @splat(0);
     @memset(&px3, 0x33);
 
     const k1 = ia.IconKey{ .id_hash = 1, .size_px = 30 };
@@ -296,7 +296,7 @@ test "ImageAtlas OOM during insertRgba replacement preserves previous entry and 
     fail_alloc.fail_index = fail_alloc.alloc_index;
 
     // Replacing k1 with 35x35 cannot fit alongside k2/k3 without eviction repack, which hits OOM
-    var px_new: [35 * 35 * 4]u8 = undefined;
+    var px_new: [35 * 35 * 4]u8 = @splat(0);
     @memset(&px_new, 0x77);
     try std.testing.expectError(error.OutOfMemory, atlas.insertRgba(k1, 35, 35, &px_new, 4));
 
@@ -316,7 +316,7 @@ test "ImageAtlas single-frame overflow evicts oldest-sequence entries cleanly vi
     var atlas = try ia.ImageAtlas.init(std.testing.allocator, 66, 66);
     defer atlas.deinit();
 
-    var px: [30 * 30 * 4]u8 = undefined;
+    var px: [30 * 30 * 4]u8 = @splat(0);
     @memset(&px, 0xDD);
 
     const k1 = ia.IconKey{ .id_hash = 1001, .size_px = 30 };

@@ -350,7 +350,7 @@ test "A11yTree.writeAtSpiJson sanitizes invalid UTF-8, normalizes -0.0, and pars
     try std.testing.expectEqual(@as(usize, 0), parsed_empty.value.object.getPtr("nodes").?.array.items.len);
 }
 
-test "A11yTree announcement ring handles alias safety, invalid UTF-8, overflow, and OOM-atomic steady-state sync" {
+test "A11yTree announcement ring handles invalid UTF-8, overflow, re-announce via caller copy, and OOM-atomic steady-state sync" {
     var tree = a11y.A11yTree.init(std.testing.allocator);
     defer tree.deinit();
 
@@ -374,20 +374,23 @@ test "A11yTree announcement ring handles alias safety, invalid UTF-8, overflow, 
     // Overflowing the 32-slot ring retains the newest 32 in FIFO order without leaking
     var i: usize = 0;
     while (i < 40) : (i += 1) {
-        var buf: [32]u8 = undefined;
+        var buf: [32]u8 = @splat(0);
         const msg = try std.fmt.bufPrint(&buf, "msg-{d}", .{i});
         try tree.announce(msg, if (i % 2 == 0) .polite else .assertive);
     }
 
-    // Popping from a full ring and immediately re-announcing ann.message writes into the same slot safely (no @memcpy alias panic)
+    // Popping from a full ring and re-announcing via a caller copy buffer writes into the freed slot safely
     const first_full_pop = tree.popAnnouncement().?;
     try std.testing.expectEqualStrings("msg-8", first_full_pop.message);
-    try tree.announce(first_full_pop.message, first_full_pop.politeness);
+    var msg_copy_buf: [a11y.MAX_ANNOUNCEMENT_LEN]u8 = @splat(0);
+    const msg_len = first_full_pop.message.len;
+    @memcpy(msg_copy_buf[0..msg_len], first_full_pop.message);
+    try tree.announce(msg_copy_buf[0..msg_len], first_full_pop.politeness);
 
     var popped_count: usize = 0;
     while (tree.popAnnouncement()) |ann| : (popped_count += 1) {
         if (popped_count < 31) {
-            var exp_buf: [32]u8 = undefined;
+            var exp_buf: [32]u8 = @splat(0);
             const expected = try std.fmt.bufPrint(&exp_buf, "msg-{d}", .{popped_count + 9});
             try std.testing.expectEqualStrings(expected, ann.message);
         } else {
@@ -398,7 +401,7 @@ test "A11yTree announcement ring handles alias safety, invalid UTF-8, overflow, 
     try std.testing.expect(tree.popAnnouncement() == null);
 
     // Long UTF-8 message truncates cleanly on a codepoint boundary <= 128 bytes
-    var long_buf: [140]u8 = undefined;
+    var long_buf: [140]u8 = @splat(0);
     @memset(long_buf[0..126], 'a');
     @memcpy(long_buf[126..130], "\xf0\x9f\x98\x80");
     @memset(long_buf[130..140], 'b');

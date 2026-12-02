@@ -8,7 +8,7 @@ const wl = @import("wayland.zig");
 const native_endian = builtin.target.cpu.arch.endian();
 
 test "Wayland wire codec encodes and decodes messages (header, strings, fixed 24.8, arrays) accurately" {
-    var buf: [256]u8 = undefined;
+    var buf: [256]u8 = @splat(0);
     var enc = wl.WireEncoder.init(&buf);
     try enc.writeU32(42);
     try enc.writeString("zwlr_layer_shell_v1");
@@ -73,7 +73,7 @@ test "WireDecoder rejects truncated, unaligned, and malformed string messages" {
     try std.testing.expectError(error.TruncatedHeader, wl.WireDecoder.init(&[_]u8{ 1, 2, 3, 4, 5, 6, 7 }));
 
     // Size < 8 in header
-    var bad_size: [8]u8 = undefined;
+    var bad_size: [8]u8 = @splat(0);
     std.mem.writeInt(u32, bad_size[0..4], 1, native_endian);
     std.mem.writeInt(u32, bad_size[4..8], (@as(u32, 4) << 16) | 0, native_endian);
     try std.testing.expectError(error.InvalidMessageSize, wl.WireDecoder.init(&bad_size));
@@ -125,7 +125,7 @@ test "WireDecoder rejects truncated, unaligned, and malformed string messages" {
     try std.testing.expectError(error.TruncatedString, dec_huge.readString());
 
     // WireEncoder array roundtrip and negative fixed point + non-finite guard
-    var buf: [64]u8 = undefined;
+    var buf: [64]u8 = @splat(0);
     var enc = wl.WireEncoder.init(&buf);
     try enc.writeFixed(-42.25);
     try enc.writeArray(&[_]u8{ 0xAA, 0xBB, 0xCC });
@@ -161,7 +161,7 @@ test "EpollLoop wakes immediately on AsyncWakeQueue.wakeFd() and returns 0 when 
 
     // Acknowledge and drain -> epoll returns 0 again
     try std.testing.expect(q.acknowledgeWake());
-    var msgs: [4]aq.AsyncMessage = undefined;
+    var msgs: [4]aq.AsyncMessage = @splat(.{});
     try std.testing.expectEqual(@as(usize, 1), q.drain(&msgs));
     try std.testing.expectEqual(@as(u32, 77), msgs[0].tag);
 
@@ -259,7 +259,7 @@ test "createLayerSurface and handleLayerConfigure write real Wayland wire frames
     try std.testing.expectEqual(@as(usize, 1), client.outputs.items.len);
 
     // Drain initial registry + global bind wire bytes first
-    var discard_buf: [2048]u8 = undefined;
+    var discard_buf: [2048]u8 = @splat(0);
     const init_bytes = try readPeerBytes(client.peerFd(), &discard_buf);
     try std.testing.expect(init_bytes > 0);
 
@@ -288,11 +288,11 @@ test "createLayerSurface and handleLayerConfigure write real Wayland wire frames
     client.handleFractionalScale(surf.surface_id, 2000); // > 1200 ignored
     try std.testing.expectApproxEqAbs(@as(f32, 1.25), client.getSurfaceScale(surf.surface_id).?, 0.001);
 
-    var wire_buf: [2048]u8 = undefined;
+    var wire_buf: [2048]u8 = @splat(0);
     const n = try readPeerBytes(client.peerFd(), &wire_buf);
     try std.testing.expect(n > 0);
 
-    var opcodes_seen: [16]struct { obj: u32, op: u16 } = undefined;
+    var opcodes_seen: [16]struct { obj: u32, op: u16 } = @splat(.{ .obj = 0, .op = 0 });
     var msg_count: usize = 0;
     var off: usize = 0;
     var saw_get_layer_surface = false;
@@ -347,7 +347,7 @@ test "WaylandClient.readAndDispatch handles incoming compositor events over sock
     // Helper to send a server->client wire message via peerFd
     const sendServer = struct {
         fn send(peer: i32, obj: u32, op: u16, build: *const fn (*wl.WireEncoder) anyerror!void) !void {
-            var buf: [256]u8 = undefined;
+            var buf: [256]u8 = @splat(0);
             var enc = wl.WireEncoder.init(&buf);
             try build(&enc);
             const msg = try enc.finish(obj, op);
@@ -399,13 +399,13 @@ test "WaylandClient.readAndDispatch handles incoming compositor events over sock
             try e.writeU32(3); // pointer | keyboard
         }
     }.f);
-    var scale_buf: [32]u8 = undefined;
+    var scale_buf: [32]u8 = @splat(0);
     var scale_enc = wl.WireEncoder.init(&scale_buf);
     try scale_enc.writeU32(240); // 2.0x
     const scale_msg = try scale_enc.finish(surf.fractional_scale_id, 0);
     _ = linux.sendto(peer, scale_msg.ptr, scale_msg.len, linux.MSG.NOSIGNAL, null, 0);
 
-    var cfg_buf: [32]u8 = undefined;
+    var cfg_buf: [32]u8 = @splat(0);
     var cfg_enc = wl.WireEncoder.init(&cfg_buf);
     try cfg_enc.writeU32(777);
     try cfg_enc.writeU32(1280);
@@ -452,7 +452,7 @@ test "C1: readAndDispatch detects clean EOF, trailing truncated frames, and stop
         var client = try wl.WaylandClient.initLoopback(std.testing.allocator);
         defer client.deinit();
 
-        var buf: [64]u8 = undefined;
+        var buf: [64]u8 = @splat(0);
         var enc = wl.WireEncoder.init(&buf);
         try enc.writeU32(1);
         try enc.writeString("wl_compositor");
@@ -471,7 +471,7 @@ test "C1: readAndDispatch detects clean EOF, trailing truncated frames, and stop
         var client = try wl.WaylandClient.initLoopback(std.testing.allocator);
         defer client.deinit();
 
-        var buf: [64]u8 = undefined;
+        var buf: [64]u8 = @splat(0);
         var enc = wl.WireEncoder.init(&buf);
         try enc.writeU32(1);
         try enc.writeString("wl_compositor");
@@ -495,20 +495,20 @@ test "C2: readAndDispatch compacts consumed frames on error and send_buf preserv
         defer client.deinit();
 
         try client.simulateRegistryGlobal(1, "wl_seat", 7);
-        var cap_buf: [16]u8 = undefined;
+        var cap_buf: [16]u8 = @splat(0);
         var cap_enc = wl.WireEncoder.init(&cap_buf);
         try cap_enc.writeU32(1); // pointer capability
         try sendAllPeer(client.peerFd(), try cap_enc.finish(client.seat_id, 0));
         try std.testing.expectEqual(@as(usize, 1), try client.readAndDispatch());
 
-        var motion_buf: [32]u8 = undefined;
+        var motion_buf: [32]u8 = @splat(0);
         var motion_enc = wl.WireEncoder.init(&motion_buf);
         try motion_enc.writeU32(100); // time
         try motion_enc.writeFixed(42.5);
         try motion_enc.writeFixed(84.25);
         const motion_msg = try motion_enc.finish(client.pointer_id, 2);
 
-        var err_buf: [16]u8 = undefined;
+        var err_buf: [16]u8 = @splat(0);
         var err_enc = wl.WireEncoder.init(&err_buf);
         const err_msg = try err_enc.finish(wl.WL_DISPLAY_ID, 0);
 
@@ -529,7 +529,7 @@ test "C2: readAndDispatch compacts consumed frames on error and send_buf preserv
         defer client.deinit();
 
         // Drain initial get_registry
-        var init_drain: [128]u8 = undefined;
+        var init_drain: [128]u8 = @splat(0);
         _ = try readPeerBytes(client.peerFd(), &init_drain);
 
         var sndbuf: i32 = 4096;
@@ -552,7 +552,7 @@ test "C2: readAndDispatch compacts consumed frames on error and send_buf preserv
         try std.testing.expectError(error.WouldBlock, client.flushSend());
 
         // Drain peer socket, then flush remaining buffered bytes from send_buf
-        var all_bytes: [65536]u8 = undefined;
+        var all_bytes: [65536]u8 = @splat(0);
         var total_read: usize = 0;
         while (true) {
             const n = try readPeerBytes(client.peerFd(), all_bytes[total_read..]);
@@ -601,7 +601,7 @@ test "C3 & C4: double deinit is idempotent and connect() cleans up fd cleanly on
     );
 
     // Real AF_UNIX listening socket connect() roundtrip
-    var path_buf: [108]u8 = undefined;
+    var path_buf: [108]u8 = @splat(0);
     const sock_path = try std.fmt.bufPrint(&path_buf, "/tmp/ziggui-wl-conn-{d}.sock", .{linux.getpid()});
     path_buf[sock_path.len] = 0;
     const sock_path_z: [*:0]const u8 = @ptrCast(path_buf[0..sock_path.len :0]);
@@ -627,7 +627,7 @@ test "C3 & C4: double deinit is idempotent and connect() cleans up fd cleanly on
     const acc_fd: i32 = @intCast(acc_rc);
     defer _ = linux.close(acc_fd);
 
-    var req_buf: [64]u8 = undefined;
+    var req_buf: [64]u8 = @splat(0);
     const n = try readPeerBytes(acc_fd, &req_buf);
     try std.testing.expect(n >= 12);
     const dec = try wl.WireDecoder.init(req_buf[0..n]);
@@ -640,9 +640,9 @@ test "H6: recv_buf handles 16KB wire messages and fragmented multi-read packets"
     defer client.deinit();
 
     // 1. 16KB+ valid Wayland wire message (e.g. wl_registry.global with long interface name)
-    var big_iface: [16384]u8 = undefined;
+    var big_iface: [16384]u8 = @splat(0);
     @memset(&big_iface, 'x');
-    var big_buf: [20480]u8 = undefined;
+    var big_buf: [20480]u8 = @splat(0);
     var enc = wl.WireEncoder.init(&big_buf);
     try enc.writeU32(99);
     try enc.writeString(&big_iface);
@@ -658,7 +658,7 @@ test "H6: recv_buf handles 16KB wire messages and fragmented multi-read packets"
     try std.testing.expectEqual(@as(usize, 1), try client.readAndDispatch());
 
     // 2. Small packet split mid-header (3 bytes then remainder)
-    var small_buf: [64]u8 = undefined;
+    var small_buf: [64]u8 = @splat(0);
     var small_enc = wl.WireEncoder.init(&small_buf);
     try small_enc.writeU32(1);
     try small_enc.writeString("wl_compositor");
@@ -703,7 +703,7 @@ test "H8: wl_pointer.enter updates coordinates and wl_pointer.leave does not emi
 
     try client.simulateRegistryGlobal(1, "wl_seat", 7);
 
-    var cap_buf: [16]u8 = undefined;
+    var cap_buf: [16]u8 = @splat(0);
     var cap_enc = wl.WireEncoder.init(&cap_buf);
     try cap_enc.writeU32(1); // pointer
     try sendAllPeer(client.peerFd(), try cap_enc.finish(client.seat_id, 0));
@@ -711,7 +711,7 @@ test "H8: wl_pointer.enter updates coordinates and wl_pointer.leave does not emi
     try std.testing.expect(client.pointer_id != 0);
 
     // wl_pointer.enter (opcode 0: serial, surface, x, y)
-    var enter_buf: [32]u8 = undefined;
+    var enter_buf: [32]u8 = @splat(0);
     var enter_enc = wl.WireEncoder.init(&enter_buf);
     try enter_enc.writeU32(101);
     try enter_enc.writeU32(10);
@@ -720,14 +720,14 @@ test "H8: wl_pointer.enter updates coordinates and wl_pointer.leave does not emi
     try sendAllPeer(client.peerFd(), try enter_enc.finish(client.pointer_id, 0));
 
     // wl_pointer.leave (opcode 1: serial, surface) - must NOT emit focus_lost
-    var leave_buf: [16]u8 = undefined;
+    var leave_buf: [16]u8 = @splat(0);
     var leave_enc = wl.WireEncoder.init(&leave_buf);
     try leave_enc.writeU32(102);
     try leave_enc.writeU32(10);
     try sendAllPeer(client.peerFd(), try leave_enc.finish(client.pointer_id, 1));
 
     // wl_pointer.button (opcode 3: serial, time, button, state)
-    var btn_buf: [32]u8 = undefined;
+    var btn_buf: [32]u8 = @splat(0);
     var btn_enc = wl.WireEncoder.init(&btn_buf);
     try btn_enc.writeU32(103);
     try btn_enc.writeU32(55);
@@ -754,7 +754,7 @@ test "H9: object ID ceiling, global_remove + re-bind, destroySurface, and dispat
     try client.simulateRegistryGlobal(50, "wl_output", 4);
     try std.testing.expectEqual(@as(usize, 1), client.outputs.items.len);
 
-    var rem_buf: [16]u8 = undefined;
+    var rem_buf: [16]u8 = @splat(0);
     var rem_enc = wl.WireEncoder.init(&rem_buf);
     try rem_enc.writeU32(50);
     try sendAllPeer(client.peerFd(), try rem_enc.finish(client.registry_id, 1));
@@ -781,20 +781,20 @@ test "H9: object ID ceiling, global_remove + re-bind, destroySurface, and dispat
         const h = try client.createLayerSurface(.{ .namespace = "cap-test" });
         if (s_idx == 0) first_id = h.surface_id;
         // Keep peer drained so kernel send buffer doesn't fill
-        var drain: [2048]u8 = undefined;
+        var drain: [2048]u8 = @splat(0);
         _ = try readPeerBytes(client.peerFd(), &drain);
     }
     try std.testing.expectError(error.TooManySurfaces, client.createLayerSurface(.{ .namespace = "overflow" }));
     try std.testing.expect(client.destroySurface(first_id));
     try std.testing.expect(!client.destroySurface(first_id));
     _ = try client.createLayerSurface(.{ .namespace = "after-destroy" });
-    var drain2: [2048]u8 = undefined;
+    var drain2: [2048]u8 = @splat(0);
     _ = try readPeerBytes(client.peerFd(), &drain2);
 
     // 4. MAX_DISPATCH_PER_CALL = 256 cap
     var m_idx: usize = 0;
     while (m_idx < 260) : (m_idx += 1) {
-        var rbuf: [16]u8 = undefined;
+        var rbuf: [16]u8 = @splat(0);
         var renc = wl.WireEncoder.init(&rbuf);
         try renc.writeU32(9999); // non-existent global remove (harmless)
         try sendAllPeer(client.peerFd(), try renc.finish(client.registry_id, 1));
@@ -853,18 +853,18 @@ test "M11-M13 & L15: surface pre-validation, output sanitization, socket path va
         try client.simulateRegistryGlobal(2, "zwlr_layer_shell_v1", 4);
         try client.simulateRegistryGlobal(3, "xdg_wm_base", 3);
 
-        var discard: [1024]u8 = undefined;
+        var discard: [1024]u8 = @splat(0);
         _ = try readPeerBytes(client.peerFd(), &discard);
 
         try std.testing.expectError(error.InvalidString, client.createLayerSurface(.{ .namespace = "bad\x00ns" }));
         try std.testing.expectError(error.InvalidString, client.createXdgSurface(.{ .title = "bad\x00title" }));
         try std.testing.expectError(error.InvalidString, client.createXdgSurface(.{ .app_id = "bad\x00app" }));
 
-        var huge_ns: [500]u8 = undefined;
+        var huge_ns: [500]u8 = @splat(0);
         @memset(&huge_ns, 'a');
         try std.testing.expectError(error.MessageTooLarge, client.createLayerSurface(.{ .namespace = &huge_ns }));
 
-        var check_empty: [128]u8 = undefined;
+        var check_empty: [128]u8 = @splat(0);
         try std.testing.expectEqual(@as(usize, 0), try readPeerBytes(client.peerFd(), &check_empty));
     }
 
@@ -876,7 +876,7 @@ test "M11-M13 & L15: surface pre-validation, output sanitization, socket path va
         try client.simulateRegistryGlobal(10, "wl_output", 4);
         const out_id = client.outputs.items[0].object_id;
 
-        var mode_buf: [32]u8 = undefined;
+        var mode_buf: [32]u8 = @splat(0);
         var mode_enc = wl.WireEncoder.init(&mode_buf);
         try mode_enc.writeU32(1); // current flag
         try mode_enc.writeI32(0); // invalid width
@@ -884,7 +884,7 @@ test "M11-M13 & L15: surface pre-validation, output sanitization, socket path va
         try mode_enc.writeI32(-60000); // invalid refresh
         try sendAllPeer(client.peerFd(), try mode_enc.finish(out_id, 1));
 
-        var scale_buf: [16]u8 = undefined;
+        var scale_buf: [16]u8 = @splat(0);
         var scale_enc = wl.WireEncoder.init(&scale_buf);
         try scale_enc.writeI32(0); // invalid scale
         try sendAllPeer(client.peerFd(), try scale_enc.finish(out_id, 3));
@@ -898,18 +898,18 @@ test "M11-M13 & L15: surface pre-validation, output sanitization, socket path va
 
     // M13: resolveSocketPath NUL rejection, absolute path, PathTooLong
     {
-        var path_buf: [128]u8 = undefined;
+        var path_buf: [128]u8 = @splat(0);
         try std.testing.expectError(error.InvalidPath, wl.resolveSocketPath("/run\x00/user", "wayland-0", &path_buf));
         try std.testing.expectError(error.InvalidPath, wl.resolveSocketPath("/run/user", "wayland\x00-0", &path_buf));
 
         const abs = try wl.resolveSocketPath("", "/tmp/wayland-custom-0", &path_buf);
         try std.testing.expectEqualStrings("/tmp/wayland-custom-0", std.mem.span(abs));
 
-        var long_dir: [110]u8 = undefined;
+        var long_dir: [110]u8 = @splat(0);
         @memset(&long_dir, 'd');
         try std.testing.expectError(error.PathTooLong, wl.resolveSocketPath(&long_dir, "wl-0", &path_buf));
 
-        var tiny_buf: [8]u8 = undefined;
+        var tiny_buf: [8]u8 = @splat(0);
         try std.testing.expectError(error.PathTooLong, wl.resolveSocketPath("/run", "wayland-0", &tiny_buf));
     }
 

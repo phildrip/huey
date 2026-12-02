@@ -15,7 +15,7 @@ test "Button: variants resolve contrasting colors and spring shape-morphs on pre
         .shape = .pill,
         .pressed = false,
     };
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     const n0 = controls.emitButton(btn, .{ .x = 20, .y = 20, .w = 64, .h = 64 }, 2.0, &tbl, &pool, &quads, .{ 0, 0, 466, 466 });
     try std.testing.expectEqual(@as(usize, 1), n0);
     const idle_radius = quads[0].params[0];
@@ -33,7 +33,7 @@ test "Button: variants resolve contrasting colors and spring shape-morphs on pre
 test "Checkbox, Switch & RadioGroup: state transitions and quad emission" {
     const tbl = tokens.TokenTable.nordDefault();
     var pool = anim.AnimationPool.init();
-    var quads: [32]core.QuadInstance = undefined;
+    var quads: [32]core.QuadInstance = @splat(core.QuadInstance.empty);
 
     // Checkbox (unchecked -> checked -> indeterminate)
     const n_cb = controls.emitCheckbox(.{ .id = "cb1", .state = .checked }, .{ .x = 10, .y = 10, .w = 24, .h = 24 }, 2.0, &tbl, &pool, &quads, .{ 0, 0, 400, 400 });
@@ -62,7 +62,7 @@ test "Checkbox, Switch & RadioGroup: state transitions and quad emission" {
 test "Regression: Checkbox indeterminate small-side clamp stays inside box" {
     const tbl = tokens.TokenTable.nordDefault();
     var pool = anim.AnimationPool.init();
-    var quads: [8]core.QuadInstance = undefined;
+    var quads: [8]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 200, 200 };
 
     const n = controls.emitCheckbox(
@@ -89,7 +89,7 @@ test "Regression: Checkbox indeterminate small-side clamp stays inside box" {
 test "Regression: ±inf clip_rect and NaN/Inf rect or scale emit 0 quads" {
     const tbl = tokens.TokenTable.nordDefault();
     var pool = anim.AnimationPool.init();
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     const nan = std.math.nan(f32);
     const inf = std.math.inf(f32);
 
@@ -147,7 +147,7 @@ test "Regression: ±inf clip_rect and NaN/Inf rect or scale emit 0 quads" {
 test "Regression: ToggleGroup disabled+focused unselected skips segment quad" {
     const tbl = tokens.TokenTable.nordDefault();
     var pool = anim.AnimationPool.init();
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 400, 400 };
     const rect = core.Rect{ .x = 10, .y = 10, .w = 180, .h = 36 };
 
@@ -198,7 +198,7 @@ test "Regression: RadioGroup count==0, initial>=count, and maxInt(usize) overflo
 test "Regression: emitSwitch with w < h and emitButtonGroup with empty items" {
     const tbl = tokens.TokenTable.nordDefault();
     var pool = anim.AnimationPool.init();
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 400, 400 };
 
     // emitSwitch with narrow/tall rect (w < h)

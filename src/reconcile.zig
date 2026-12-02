@@ -5,7 +5,7 @@ const std = @import("std");
 pub const WidgetKey = u64;
 
 fn wyhashWithParent(parent_key: WidgetKey, separator: u8, payload: []const u8) WidgetKey {
-    var parent_bytes: [8]u8 = undefined;
+    var parent_bytes: [8]u8 = @splat(0);
     std.mem.writeInt(u64, &parent_bytes, parent_key, .little);
 
     var hasher = std.hash.Wyhash.init(0);
@@ -24,7 +24,7 @@ pub fn deriveKey(parent_key: WidgetKey, local_id: []const u8) WidgetKey {
 
 /// Derives a deterministic non-zero 64-bit Wyhash widget key for keyed list items by index.
 pub fn deriveIndexKey(parent_key: WidgetKey, index: usize) WidgetKey {
-    var index_bytes: [8]u8 = undefined;
+    var index_bytes: [8]u8 = @splat(0);
     std.mem.writeInt(u64, &index_bytes, @as(u64, index), .little);
     return wyhashWithParent(parent_key, 0xFE, &index_bytes);
 }

@@ -735,7 +735,7 @@ pub fn emitToggleGroup(
 test "Button: all variants, states, and input sanitization" {
     const tbl = tokens.TokenTable.nordDefault();
     var pool = anim.AnimationPool.init();
-    var quads: [8]core.QuadInstance = undefined;
+    var quads: [8]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 500, 500 };
 
     const variants = [_]ButtonVariant{ .primary, .secondary, .outline, .ghost, .destructive };
@@ -756,7 +756,7 @@ test "Button: all variants, states, and input sanitization" {
 test "Checkbox, Switch, Radio, ButtonGroup & ToggleGroup behavior" {
     const tbl = tokens.TokenTable.nordDefault();
     var pool = anim.AnimationPool.init();
-    var quads: [16]core.QuadInstance = undefined;
+    var quads: [16]core.QuadInstance = @splat(core.QuadInstance.empty);
     const clip = [4]f32{ 0, 0, 600, 600 };
 
     // Checkbox transitions

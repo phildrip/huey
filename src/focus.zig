@@ -267,7 +267,7 @@ pub const FocusManager = struct {
         };
         self.scope_len += 1;
 
-        var buf: [MAX_TAB_ORDER]core.NodeId = undefined;
+        var buf: [MAX_TAB_ORDER]core.NodeId = @splat(.{ .index = 0, .gen = 0 });
         var len: usize = 0;
         collectTabOrderNode(arena, container, &buf, &len, 0);
         if (len > 0) {
@@ -296,7 +296,7 @@ pub const FocusManager = struct {
         }
 
         if (trap_c_opt) |tc| {
-            var buf: [MAX_TAB_ORDER]core.NodeId = undefined;
+            var buf: [MAX_TAB_ORDER]core.NodeId = @splat(.{ .index = 0, .gen = 0 });
             var len: usize = 0;
             collectTabOrderNode(arena, tc, &buf, &len, 0);
             if (len > 0) {
@@ -339,7 +339,7 @@ pub const FocusManager = struct {
         self.validate(arena);
 
         const search_root = self.topTrappedContainer(arena) orelse (arena.getRoot() orelse return null);
-        var tab_order: [MAX_TAB_ORDER]core.NodeId = undefined;
+        var tab_order: [MAX_TAB_ORDER]core.NodeId = @splat(.{ .index = 0, .gen = 0 });
         var len: usize = 0;
         collectTabOrderNode(arena, search_root, &tab_order, &len, 0);
         if (len == 0) return null;
@@ -392,7 +392,7 @@ pub const FocusManager = struct {
         const rg = self.enclosingRovingGroup(arena) orelse return null;
         if (arena.isDisabled(rg)) return null;
 
-        var items: [MAX_TAB_ORDER]core.NodeId = undefined;
+        var items: [MAX_TAB_ORDER]core.NodeId = @splat(.{ .index = 0, .gen = 0 });
         var len: usize = 0;
         collectFocusableDescendants(arena, rg, &items, &len, 0);
         if (len == 0) return null;
