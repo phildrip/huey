@@ -1,4 +1,5 @@
 const std = @import("std");
+const os_raw = @import("os_raw");
 const core = @import("core.zig");
 const focus = @import("focus.zig");
 const a11y = @import("a11y.zig");
@@ -46,11 +47,13 @@ test "IPC bridge handles inspect, toggle, set_value, and rejects invalid/disable
 }
 
 test "IpcServer accepts real AF_UNIX client, serves NDJSON inspect + toggle, and cleans up socket" {
+    var srv_path_buf: [96]u8 = @splat(0);
     var path_buf: [96]u8 = @splat(0);
     const pid = std.os.linux.getpid();
+    const srv_path = try std.fmt.bufPrintSentinel(&srv_path_buf, "/tmp/ziggui_ipc_test_{d}.sock", .{pid}, 0);
     const path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_ipc_test_{d}.sock", .{pid}, 0);
 
-    var server = try ipc.IpcServer.bind(std.testing.allocator, path);
+    var server = try ipc.IpcServer.bind(std.testing.allocator, srv_path);
     defer server.deinit();
     try std.testing.expect(server.listenFd() >= 0);
 
@@ -73,10 +76,12 @@ test "IpcServer accepts real AF_UNIX client, serves NDJSON inspect + toggle, and
     // Inspect over real AF_UNIX client returns updated semantic tree JSON
     const inspect_resp = try ipc.sendClientCommand(std.testing.allocator, path, "{\"cmd\":\"inspect\"}\n", &server, &arena, &fm, &tree);
     defer std.testing.allocator.free(inspect_resp);
-    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, inspect_resp, .{});
-    defer parsed.deinit();
-    try std.testing.expect(parsed.value.object.getPtr("ok").?.bool);
     try std.testing.expect(std.mem.indexOf(u8, inspect_resp, "ipc.btn") != null);
+    {
+        var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, inspect_resp, .{});
+        defer parsed.deinit();
+        try std.testing.expect(parsed.value.object.getPtr("ok").?.bool);
+    }
 
     // Double-deinit is safe and unlinks socket path
     server.deinit();
@@ -123,10 +128,12 @@ test "IPC bridge rejects malformed JSON, oversized requests, and unknown command
     try std.testing.expect(std.mem.indexOf(u8, aw.written(), "unknown_cmd") != null);
 
     // 5. Oversized request over real AF_UNIX socket
+    var srv_path_buf: [96]u8 = @splat(0);
     var path_buf: [96]u8 = @splat(0);
     const pid = std.os.linux.getpid();
+    const srv_path = try std.fmt.bufPrintSentinel(&srv_path_buf, "/tmp/ziggui_ipc_oversize_{d}.sock", .{pid}, 0);
     const path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_ipc_oversize_{d}.sock", .{pid}, 0);
-    var server = try ipc.IpcServer.bind(std.testing.allocator, path);
+    var server = try ipc.IpcServer.bind(std.testing.allocator, srv_path);
     defer server.deinit();
 
     var big_line: [ipc.MAX_REQ_BYTES + 32]u8 = @splat(0);
@@ -156,10 +163,12 @@ test "IPC bridge rejects disabled and modal-trapped toggles and executes scroll 
     var tree = a11y.A11yTree.init(std.testing.allocator);
     defer tree.deinit();
 
+    var srv_path_buf: [96]u8 = @splat(0);
     var path_buf: [96]u8 = @splat(0);
     const pid = std.os.linux.getpid();
+    const srv_path = try std.fmt.bufPrintSentinel(&srv_path_buf, "/tmp/ziggui_ipc_scroll_{d}.sock", .{pid}, 0);
     const path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_ipc_scroll_{d}.sock", .{pid}, 0);
-    var server = try ipc.IpcServer.bind(std.testing.allocator, path);
+    var server = try ipc.IpcServer.bind(std.testing.allocator, srv_path);
     defer server.deinit();
 
     // 1. Disabled toggle is rejected over IPC
@@ -217,11 +226,13 @@ test "IPC bridge rejects disabled and modal-trapped toggles and executes scroll 
 
 test "IpcServer handles split slowloris framing, rejects EOF without newline, and evicts idle clients without blocking" {
     const linux = std.os.linux;
+    var srv_path_buf: [96]u8 = @splat(0);
     var path_buf: [96]u8 = @splat(0);
     const pid = linux.getpid();
+    const srv_path = try std.fmt.bufPrintSentinel(&srv_path_buf, "/tmp/ziggui_ipc_slowloris_{d}.sock", .{pid}, 0);
     const path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_ipc_slowloris_{d}.sock", .{pid}, 0);
 
-    var server = try ipc.IpcServer.bind(std.testing.allocator, path);
+    var server = try ipc.IpcServer.bind(std.testing.allocator, srv_path);
     defer server.deinit();
 
     var arena = core.LayoutArena.init(std.testing.allocator);
@@ -244,7 +255,7 @@ test "IpcServer handles split slowloris framing, rejects EOF without newline, an
             var addr: linux.sockaddr.un = .{ .family = linux.AF.UNIX, .path = @splat(0) };
             @memcpy(addr.path[0..pslice.len], pslice);
             const alen: linux.socklen_t = @intCast(@offsetOf(linux.sockaddr.un, "path") + pslice.len + 1);
-            try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.connect(fd, @ptrCast(&addr), alen)));
+            try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(os_raw.connectUnix(fd, &addr, alen)));
             return fd;
         }
     }.call;
@@ -253,25 +264,25 @@ test "IpcServer handles split slowloris framing, rejects EOF without newline, an
     const c1 = try connectRaw(path);
     defer _ = linux.close(c1);
     const part1 = "{\"cmd\":\"toggle\"";
-    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.sendto(c1, part1.ptr, part1.len, linux.MSG.NOSIGNAL, null, 0)));
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(os_raw.sendtoSlice(c1, part1, linux.MSG.NOSIGNAL)));
     try std.testing.expectEqual(@as(usize, 0), try server.pollOnce(&arena, &fm, &tree));
     try std.testing.expect(!arena.isChecked(t1).?);
 
     // Finish line with '\n' -> next pollOnce executes cleanly
     const part2 = ",\"id\":\"ipc.btn\"}\n";
-    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.sendto(c1, part2.ptr, part2.len, linux.MSG.NOSIGNAL, null, 0)));
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(os_raw.sendtoSlice(c1, part2, linux.MSG.NOSIGNAL)));
     try std.testing.expectEqual(@as(usize, 1), try server.pollOnce(&arena, &fm, &tree));
     try std.testing.expect(arena.isChecked(t1).?);
 
     var rbuf: [128]u8 = @splat(0);
-    const rrc = linux.read(c1, &rbuf, rbuf.len);
+    const rrc = os_raw.readSlice(c1, &rbuf);
     try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rrc));
     try std.testing.expect(std.mem.indexOf(u8, rbuf[0..@intCast(rrc)], "\"ok\":true") != null);
 
     // 2. Truncated EOF without '\n' must NOT execute
     const c2 = try connectRaw(path);
     const trunc = "{\"cmd\":\"toggle\",\"id\":\"ipc.btn\"}";
-    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.sendto(c2, trunc.ptr, trunc.len, linux.MSG.NOSIGNAL, null, 0)));
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(os_raw.sendtoSlice(c2, trunc, linux.MSG.NOSIGNAL)));
     _ = linux.close(c2);
     try std.testing.expectEqual(@as(usize, 0), try server.pollOnce(&arena, &fm, &tree));
     try std.testing.expect(arena.isChecked(t1).?); // still true, not toggled back!
@@ -302,28 +313,30 @@ test "IpcServer.bind refuses to unlink regular files and enforces CRLF / MAX_REQ
     const reg_path = try std.fmt.bufPrintSentinel(&reg_path_buf, "/tmp/ziggui_not_a_sock_{d}", .{pid}, 0);
 
     // Create a regular file at reg_path
-    const fd_rc = linux.openat(linux.AT.FDCWD, reg_path, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true }, 0o644);
+    const fd_rc = os_raw.openatPath(linux.AT.FDCWD, reg_path, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true }, 0o644);
     try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(fd_rc));
     const reg_fd: i32 = @intCast(fd_rc);
     const sentinel = "keep-me";
-    _ = linux.write(reg_fd, sentinel.ptr, sentinel.len);
+    _ = os_raw.writeSlice(reg_fd, sentinel);
     _ = linux.close(reg_fd);
-    defer _ = linux.unlink(reg_path);
+    defer _ = os_raw.unlinkPath(reg_path);
 
     // bind MUST fail with AddressInUse and leave regular file untouched
     try std.testing.expectError(error.AddressInUse, ipc.IpcServer.bind(std.testing.allocator, reg_path));
-    const check_rc = linux.openat(linux.AT.FDCWD, reg_path, .{ .ACCMODE = .RDONLY }, 0);
+    const check_rc = os_raw.openatPath(linux.AT.FDCWD, reg_path, .{ .ACCMODE = .RDONLY }, 0);
     try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(check_rc));
     const check_fd: i32 = @intCast(check_rc);
     var check_buf: [16]u8 = @splat(0);
-    const n_read: usize = @intCast(linux.read(check_fd, &check_buf, check_buf.len));
+    const n_read: usize = @intCast(os_raw.readSlice(check_fd, &check_buf));
     _ = linux.close(check_fd);
     try std.testing.expectEqualStrings(sentinel, check_buf[0..n_read]);
 
     // Boundary framing tests: CRLF at 4096 bytes, empty "\n", and > MAX_REQ_BYTES without '\n'
+    var srv_sock_path_buf: [96]u8 = @splat(0);
     var sock_path_buf: [96]u8 = @splat(0);
+    const srv_sock_path = try std.fmt.bufPrintSentinel(&srv_sock_path_buf, "/tmp/ziggui_ipc_crlf_{d}.sock", .{pid}, 0);
     const sock_path = try std.fmt.bufPrintSentinel(&sock_path_buf, "/tmp/ziggui_ipc_crlf_{d}.sock", .{pid}, 0);
-    var server = try ipc.IpcServer.bind(std.testing.allocator, sock_path);
+    var server = try ipc.IpcServer.bind(std.testing.allocator, srv_sock_path);
     defer server.deinit();
 
     var arena = core.LayoutArena.init(std.testing.allocator);
@@ -361,13 +374,13 @@ test "IpcServer.bind refuses to unlink regular files and enforces CRLF / MAX_REQ
     var saddr: linux.sockaddr.un = .{ .family = linux.AF.UNIX, .path = @splat(0) };
     @memcpy(saddr.path[0..sock_path.len], sock_path);
     const sal_len: linux.socklen_t = @intCast(@offsetOf(linux.sockaddr.un, "path") + sock_path.len + 1);
-    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.connect(c_split, @ptrCast(&saddr), sal_len)));
-    _ = linux.sendto(c_split, max_crlf[0 .. ipc.MAX_REQ_BYTES + 1].ptr, ipc.MAX_REQ_BYTES + 1, linux.MSG.NOSIGNAL, null, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(os_raw.connectUnix(c_split, &saddr, sal_len)));
+    _ = os_raw.sendtoSlice(c_split, max_crlf[0 .. ipc.MAX_REQ_BYTES + 1], linux.MSG.NOSIGNAL);
     try std.testing.expectEqual(@as(usize, 0), try server.pollOnce(&arena, &fm, &tree));
-    _ = linux.sendto(c_split, max_crlf[ipc.MAX_REQ_BYTES + 1 ..].ptr, 1, linux.MSG.NOSIGNAL, null, 0);
+    _ = os_raw.sendtoSlice(c_split, max_crlf[ipc.MAX_REQ_BYTES + 1 ..], linux.MSG.NOSIGNAL);
     try std.testing.expectEqual(@as(usize, 1), try server.pollOnce(&arena, &fm, &tree));
     var split_rbuf: [128]u8 = @splat(0);
-    const split_rrc = linux.read(c_split, &split_rbuf, split_rbuf.len);
+    const split_rrc = os_raw.readSlice(c_split, &split_rbuf);
     try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(split_rrc));
     try std.testing.expect(std.mem.indexOf(u8, split_rbuf[0..@intCast(split_rrc)], "\"ok\":true") != null);
 

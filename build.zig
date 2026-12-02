@@ -4,11 +4,21 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    // Thin OS substrate isolating raw Linux syscalls and pointer/ABI casts
+    const os_raw_mod = b.addModule("os_raw", .{
+        .root_source_file = b.path("src/os_raw.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
     // Public umbrella module: @import("huey")
     const huey_mod = b.addModule("huey", .{
         .root_source_file = b.path("src/huey.zig"),
         .target = target,
         .optimize = optimize,
+        .imports = &.{
+            .{ .name = "os_raw", .module = os_raw_mod },
+        },
     });
 
     // Main desktop shell prototype executable: huey-stratifi
@@ -18,6 +28,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &.{
             .{ .name = "huey", .module = huey_mod },
+            .{ .name = "os_raw", .module = os_raw_mod },
         },
     });
     const stratifi_exe = b.addExecutable(.{
@@ -43,6 +54,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &.{
             .{ .name = "huey", .module = huey_mod },
+            .{ .name = "os_raw", .module = os_raw_mod },
         },
     });
     const gen_icons_exe = b.addExecutable(.{
@@ -55,6 +67,12 @@ pub fn build(b: *std.Build) void {
 
     // Unified test step covering all unit test suites in src/ and demos/
     const test_step = b.step("test", "Run all Huey unit test suites");
+
+    const os_raw_test = b.addTest(.{
+        .name = "os_raw_test",
+        .root_module = os_raw_mod,
+    });
+    test_step.dependOn(&b.addRunArtifact(os_raw_test).step);
 
     const pure_test_suites = [_]struct {
         name: []const u8,
@@ -101,7 +119,10 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .imports = if (suite.needs_huey) &.{
                 .{ .name = "huey", .module = huey_mod },
-            } else &.{},
+                .{ .name = "os_raw", .module = os_raw_mod },
+            } else &.{
+                .{ .name = "os_raw", .module = os_raw_mod },
+            },
         });
         const t = b.addTest(.{
             .name = suite.name,
@@ -144,7 +165,10 @@ pub fn build(b: *std.Build) void {
             .link_libc = true,
             .imports = if (suite.needs_huey) &.{
                 .{ .name = "huey", .module = huey_mod },
-            } else &.{},
+                .{ .name = "os_raw", .module = os_raw_mod },
+            } else &.{
+                .{ .name = "os_raw", .module = os_raw_mod },
+            },
         });
         stb_mod.addIncludePath(b.path("vendor"));
         stb_mod.addCSourceFile(.{

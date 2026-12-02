@@ -1,6 +1,6 @@
 const std = @import("std");
-const builtin = @import("builtin");
 const linux = std.os.linux;
+const os_raw = @import("os_raw");
 const core = @import("core.zig");
 const focus = @import("focus.zig");
 const a11y = @import("a11y.zig");
@@ -9,75 +9,6 @@ pub const MAX_REQ_BYTES: usize = 4096;
 pub const MAX_CLIENTS: usize = 8;
 const MAX_IDLE_POLLS: u32 = 64;
 const MAX_CLIENT_PUMPS: usize = 128;
-
-// Kernel `struct stat` matching Linux ABI for `fstatat64` (Linux 3.10+ / Android API 24+).
-const KernelStat = switch (builtin.target.cpu.arch) {
-    .x86_64 => extern struct {
-        dev: u64,
-        ino: u64,
-        nlink: u64,
-        mode: u32,
-        uid: u32,
-        gid: u32,
-        __pad0: u32,
-        rdev: u64,
-        size: i64,
-        blksize: i64,
-        blocks: i64,
-        atime_sec: i64,
-        atime_nsec: i64,
-        mtime_sec: i64,
-        mtime_nsec: i64,
-        ctime_sec: i64,
-        ctime_nsec: i64,
-        __unused: [3]i64,
-    },
-    .aarch64, .riscv64, .loongarch64 => extern struct {
-        dev: u64,
-        ino: u64,
-        mode: u32,
-        nlink: u32,
-        uid: u32,
-        gid: u32,
-        rdev: u64,
-        __pad1: u64,
-        size: i64,
-        blksize: i32,
-        __pad2: i32,
-        blocks: i64,
-        atime_sec: i64,
-        atime_nsec: i64,
-        mtime_sec: i64,
-        mtime_nsec: i64,
-        ctime_sec: i64,
-        ctime_nsec: i64,
-        __unused4: u32,
-        __unused5: u32,
-    },
-    else => @compileError("Unsupported architecture for KernelStat"),
-};
-
-const Ucred = extern struct {
-    pid: i32,
-    uid: u32,
-    gid: u32,
-};
-
-fn linuxFstatat(dirfd: i32, path: [*:0]const u8, st: *KernelStat, flags: u32) linux.E {
-    const sys: linux.SYS = if (@hasField(linux.SYS, "fstatat64")) .fstatat64 else .newfstatat;
-    while (true) {
-        const rc = linux.syscall4(
-            sys,
-            @as(usize, @bitCast(@as(isize, dirfd))),
-            @intFromPtr(path),
-            @intFromPtr(st),
-            flags,
-        );
-        const err = linux.errno(rc);
-        if (err == .INTR) continue;
-        return err;
-    }
-}
 
 fn parseJsonFiniteF32(val: *const std.json.Value) ?f32 {
     return switch (val.*) {
@@ -283,7 +214,7 @@ const ClientSlot = struct {
         return self.fd >= 0;
     }
 
-    fn close(self: *ClientSlot, allocator: std.mem.Allocator) void {
+    fn reset(self: *ClientSlot) void {
         if (self.fd >= 0) {
             _ = linux.close(self.fd);
             self.fd = -1;
@@ -292,10 +223,14 @@ const ClientSlot = struct {
         self.resp_sent = 0;
         self.phase = .reading;
         self.idle_polls = 0;
-        self.resp_buf.deinit(allocator);
-        self.resp_buf = .empty;
     }
 };
+
+fn closeClientSlot(allocator: std.mem.Allocator, slot: *ClientSlot) void {
+    slot.reset();
+    slot.resp_buf.deinit(allocator);
+    slot.resp_buf = .empty;
+}
 
 fn findFreeSlot(clients: *[MAX_CLIENTS]ClientSlot) ?*ClientSlot {
     for (clients) |*slot| {
@@ -312,24 +247,6 @@ fn beginStaticResponse(allocator: std.mem.Allocator, slot: *ClientSlot, msg: []c
     slot.idle_polls = 0;
 }
 
-fn beginJsonResponse(
-    allocator: std.mem.Allocator,
-    slot: *ClientSlot,
-    arena: *core.LayoutArena,
-    fm: ?*focus.FocusManager,
-    tree: *a11y.A11yTree,
-    req_line: []const u8,
-) !void {
-    var aw: std.Io.Writer.Allocating = .init(allocator);
-    defer aw.deinit();
-    try handleRequestJson(allocator, arena, fm, tree, req_line, &aw.writer);
-    slot.resp_buf.clearRetainingCapacity();
-    try slot.resp_buf.appendSlice(allocator, aw.written());
-    slot.resp_sent = 0;
-    slot.phase = .writing;
-    slot.idle_polls = 0;
-}
-
 /// Non-blocking `AF_UNIX` `SOCK_STREAM` server for local NDJSON inspection and control.
 pub const IpcServer = struct {
     fd: i32 = -1,
@@ -341,14 +258,14 @@ pub const IpcServer = struct {
     pub fn bind(allocator: std.mem.Allocator, path: [:0]const u8) !IpcServer {
         const path_slice = try validateUnixPath(path);
 
-        var st: KernelStat = std.mem.zeroes(KernelStat);
-        const st_err = linuxFstatat(linux.AT.FDCWD, path, &st, linux.AT.SYMLINK_NOFOLLOW);
+        var st: os_raw.KernelStat = std.mem.zeroes(os_raw.KernelStat);
+        const st_err = os_raw.fstatatPath(linux.AT.FDCWD, path, &st, linux.AT.SYMLINK_NOFOLLOW);
         switch (st_err) {
             .SUCCESS => {
                 if (!linux.S.ISSOCK(st.mode) or st.uid != linux.geteuid()) {
                     return error.AddressInUse;
                 }
-                _ = linux.unlink(path);
+                _ = os_raw.unlinkPath(path);
             },
             .NOENT => {},
             .ACCES, .PERM => return error.AccessDenied,
@@ -378,7 +295,7 @@ pub const IpcServer = struct {
         _ = linux.fchmod(fd, 0o600);
 
         const uaddr = initUnixAddr(path_slice);
-        const bind_rc = linux.bind(fd, @ptrCast(&uaddr.addr), uaddr.len);
+        const bind_rc = os_raw.bindUnix(fd, &uaddr.addr, uaddr.len);
         const bind_err = linux.errno(bind_rc);
         if (bind_err != .SUCCESS) {
             return switch (bind_err) {
@@ -390,7 +307,7 @@ pub const IpcServer = struct {
                 else => error.BindFailed,
             };
         }
-        errdefer _ = linux.unlink(path);
+        errdefer _ = os_raw.unlinkPath(path);
 
         const listen_rc = linux.listen(fd, MAX_CLIENTS);
         if (linux.errno(listen_rc) != .SUCCESS) {
@@ -408,8 +325,9 @@ pub const IpcServer = struct {
     }
 
     pub fn deinit(self: *IpcServer) void {
-        for (&self.clients) |*slot| {
-            slot.close(self.allocator);
+        const alloc = self.allocator;
+        for (0..self.clients.len) |i| {
+            closeClientSlot(alloc, &self.clients[i]);
         }
         if (self.fd >= 0) {
             _ = linux.close(self.fd);
@@ -417,7 +335,7 @@ pub const IpcServer = struct {
         }
         if (self.path_len > 0 and self.path_len < self.path_buf.len) {
             self.path_buf[self.path_len] = 0;
-            _ = linux.unlink(@ptrCast(&self.path_buf));
+            _ = os_raw.unlinkPath(self.path_buf[0..self.path_len :0]);
             self.path_len = 0;
         }
     }
@@ -455,17 +373,8 @@ pub const IpcServer = struct {
             }
 
             const client_fd: i32 = @intCast(acc_rc);
-            var cred: Ucred = std.mem.zeroes(Ucred);
-            var cred_len: linux.socklen_t = @sizeOf(Ucred);
-            const cred_rc = linux.getsockopt(
-                client_fd,
-                linux.SOL.SOCKET,
-                linux.SO.PEERCRED,
-                @ptrCast(&cred),
-                &cred_len,
-            );
-            if (linux.errno(cred_rc) != .SUCCESS or
-                cred_len < @sizeOf(Ucred) or
+            var cred: os_raw.Ucred = std.mem.zeroes(os_raw.Ucred);
+            if (!os_raw.getsockoptPeerCred(client_fd, &cred) or
                 cred.uid != linux.geteuid())
             {
                 _ = linux.close(client_fd);
@@ -483,23 +392,24 @@ pub const IpcServer = struct {
         var handled: usize = 0;
 
         // (b) & (c) Advance active client slots without blocking
+        const alloc = self.allocator;
         for (&self.clients) |*slot| {
-            if (!slot.isActive()) continue;
+            if (slot.fd < 0) continue;
 
             if (slot.phase == .reading) {
                 const cap_left = slot.req_buf.len - slot.req_len;
                 if (cap_left == 0) {
-                    try beginStaticResponse(self.allocator, slot, "{\"ok\":false,\"error\":\"request_too_large\"}\n");
+                    try beginStaticResponse(alloc, slot, "{\"ok\":false,\"error\":\"request_too_large\"}\n");
                     handled += 1;
                 } else {
-                    const r_rc = linux.read(slot.fd, slot.req_buf[slot.req_len..].ptr, cap_left);
+                    const r_rc = os_raw.readSlice(slot.fd, slot.req_buf[slot.req_len..]);
                     const r_err = linux.errno(r_rc);
                     switch (r_err) {
                         .SUCCESS => {
                             const n: usize = @intCast(r_rc);
                             if (n == 0) {
                                 // EOF without '\n': reject truncated command cleanly.
-                                slot.close(self.allocator);
+                                closeClientSlot(alloc, slot);
                                 continue;
                             }
                             const prev_len = slot.req_len;
@@ -513,27 +423,34 @@ pub const IpcServer = struct {
                                     line_end -= 1;
                                 }
                                 if (line_end > MAX_REQ_BYTES) {
-                                    try beginStaticResponse(self.allocator, slot, "{\"ok\":false,\"error\":\"request_too_large\"}\n");
+                                    try beginStaticResponse(alloc, slot, "{\"ok\":false,\"error\":\"request_too_large\"}\n");
                                 } else {
-                                    try beginJsonResponse(self.allocator, slot, arena, fm, tree, slot.req_buf[0..line_end]);
+                                    var aw: std.Io.Writer.Allocating = .init(alloc);
+                                    defer aw.deinit();
+                                    try handleRequestJson(alloc, arena, fm, tree, slot.req_buf[0..line_end], &aw.writer);
+                                    slot.resp_buf.clearRetainingCapacity();
+                                    try slot.resp_buf.appendSlice(alloc, aw.written());
+                                    slot.resp_sent = 0;
+                                    slot.phase = .writing;
+                                    slot.idle_polls = 0;
                                 }
                                 handled += 1;
                             } else if (slot.req_len > MAX_REQ_BYTES + 1 or
                                 (slot.req_len == MAX_REQ_BYTES + 1 and slot.req_buf[MAX_REQ_BYTES] != '\r'))
                             {
-                                try beginStaticResponse(self.allocator, slot, "{\"ok\":false,\"error\":\"request_too_large\"}\n");
+                                try beginStaticResponse(alloc, slot, "{\"ok\":false,\"error\":\"request_too_large\"}\n");
                                 handled += 1;
                             }
                         },
                         .AGAIN, .INTR => {
                             slot.idle_polls +|= 1;
                             if (slot.idle_polls >= MAX_IDLE_POLLS) {
-                                slot.close(self.allocator);
+                                closeClientSlot(alloc, slot);
                                 continue;
                             }
                         },
                         else => {
-                            slot.close(self.allocator);
+                            closeClientSlot(alloc, slot);
                             continue;
                         },
                     }
@@ -541,41 +458,40 @@ pub const IpcServer = struct {
             }
 
             if (slot.phase == .writing) {
-                const remaining = slot.resp_buf.items[slot.resp_sent..];
-                if (remaining.len == 0) {
-                    slot.close(self.allocator);
+                if (slot.resp_sent >= slot.resp_buf.items.len) {
+                    closeClientSlot(alloc, slot);
                     continue;
                 }
-                const w_rc = linux.sendto(
-                    slot.fd,
-                    remaining.ptr,
-                    remaining.len,
-                    linux.MSG.NOSIGNAL,
-                    null,
-                    0,
-                );
+                const w_rc = blk: {
+                    const remaining = slot.resp_buf.items[slot.resp_sent..];
+                    break :blk os_raw.sendtoSlice(
+                        slot.fd,
+                        remaining,
+                        linux.MSG.NOSIGNAL,
+                    );
+                };
                 const w_err = linux.errno(w_rc);
                 switch (w_err) {
                     .SUCCESS => {
                         const n: usize = @intCast(w_rc);
                         if (n == 0) {
-                            slot.close(self.allocator);
+                            closeClientSlot(alloc, slot);
                             continue;
                         }
                         slot.resp_sent += n;
                         slot.idle_polls = 0;
                         if (slot.resp_sent >= slot.resp_buf.items.len) {
-                            slot.close(self.allocator);
+                            closeClientSlot(alloc, slot);
                         }
                     },
                     .AGAIN, .INTR => {
                         slot.idle_polls +|= 1;
                         if (slot.idle_polls >= MAX_IDLE_POLLS) {
-                            slot.close(self.allocator);
+                            closeClientSlot(alloc, slot);
                         }
                     },
                     else => {
-                        slot.close(self.allocator);
+                        closeClientSlot(alloc, slot);
                     },
                 }
             }
@@ -610,7 +526,7 @@ pub fn sendClientCommand(
     const uaddr = initUnixAddr(path_slice);
     var conn_pumps: usize = 0;
     while (true) {
-        const conn_rc = linux.connect(client_fd, @ptrCast(&uaddr.addr), uaddr.len);
+        const conn_rc = os_raw.connectUnix(client_fd, &uaddr.addr, uaddr.len);
         const conn_err = linux.errno(conn_rc);
         switch (conn_err) {
             .SUCCESS, .ISCONN => break,
@@ -624,12 +540,12 @@ pub fn sendClientCommand(
                         continue;
                     }
                 }
-                var pfd = [_]linux.pollfd{.{
+                var pfd = linux.pollfd{
                     .fd = client_fd,
                     .events = linux.POLL.OUT,
                     .revents = 0,
-                }};
-                _ = linux.poll(&pfd, 1, 10);
+                };
+                _ = os_raw.pollOne(&pfd, 10);
             },
             .INPROGRESS => {
                 if (conn_pumps >= MAX_CLIENT_PUMPS) return error.Timeout;
@@ -639,22 +555,14 @@ pub fn sendClientCommand(
                         _ = try srv.pollOnce(arena_opt.?, fm_opt, tree_opt.?);
                     }
                 }
-                var pfd = [_]linux.pollfd{.{
+                var pfd = linux.pollfd{
                     .fd = client_fd,
                     .events = linux.POLL.OUT,
                     .revents = 0,
-                }};
-                _ = linux.poll(&pfd, 1, 10);
-                var so_err: i32 = 0;
-                var so_len: linux.socklen_t = @sizeOf(i32);
-                const opt_rc = linux.getsockopt(
-                    client_fd,
-                    linux.SOL.SOCKET,
-                    linux.SO.ERROR,
-                    @ptrCast(&so_err),
-                    &so_len,
-                );
-                if (linux.errno(opt_rc) != .SUCCESS or so_err != 0) {
+                };
+                _ = os_raw.pollOne(&pfd, 10);
+                const so_err = os_raw.getsockoptSoError(client_fd) orelse return error.ConnectFailed;
+                if (so_err != 0) {
                     return error.ConnectFailed;
                 }
                 break;
@@ -667,13 +575,10 @@ pub fn sendClientCommand(
     var write_broken = false;
     var write_pumps: usize = 0;
     while (sent < cmd_line.len) {
-        const w_rc = linux.sendto(
+        const w_rc = os_raw.sendtoSlice(
             client_fd,
-            cmd_line[sent..].ptr,
-            cmd_line.len - sent,
+            cmd_line[sent..],
             linux.MSG.NOSIGNAL,
-            null,
-            0,
         );
         const w_err = linux.errno(w_rc);
         switch (w_err) {
@@ -692,12 +597,12 @@ pub fn sendClientCommand(
                         continue;
                     }
                 }
-                var pfd = [_]linux.pollfd{.{
+                var pfd = linux.pollfd{
                     .fd = client_fd,
                     .events = linux.POLL.OUT,
                     .revents = 0,
-                }};
-                _ = linux.poll(&pfd, 1, 10);
+                };
+                _ = os_raw.pollOne(&pfd, 10);
             },
             .PIPE, .CONNRESET => {
                 write_broken = true;
@@ -719,7 +624,7 @@ pub fn sendClientCommand(
     var tmp: [1024]u8 = @splat(0);
     var read_pumps: usize = 0;
     while (true) {
-        const r_rc = linux.read(client_fd, &tmp, tmp.len);
+        const r_rc = os_raw.readSlice(client_fd, &tmp);
         const r_err = linux.errno(r_rc);
         switch (r_err) {
             .SUCCESS => {
@@ -738,12 +643,12 @@ pub fn sendClientCommand(
                         continue;
                     }
                 }
-                var pfd = [_]linux.pollfd{.{
+                var pfd = linux.pollfd{
                     .fd = client_fd,
                     .events = linux.POLL.IN,
                     .revents = 0,
-                }};
-                _ = linux.poll(&pfd, 1, 10);
+                };
+                _ = os_raw.pollOne(&pfd, 10);
             },
             .CONNRESET => break,
             else => return error.ReadFailed,

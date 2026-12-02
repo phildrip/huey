@@ -1,4 +1,5 @@
 const std = @import("std");
+const os_raw = @import("os_raw");
 const core = @import("core.zig");
 const tokens = @import("tokens.zig");
 
@@ -27,7 +28,7 @@ test "MmapTokenBuffer hot-reloads updated token tables from disk with magic/vers
     t1.version = 1;
     t1.corner_radius_md = 12.0;
     try tokens.writeTokenFile(path, &t1);
-    defer _ = std.os.linux.unlink(path);
+    defer _ = os_raw.unlinkPath(path);
 
     var buf = try tokens.MmapTokenBuffer.open(path);
     defer buf.close();
@@ -48,7 +49,7 @@ test "MmapTokenBuffer hot-reloads updated token tables from disk with magic/vers
 
 fn writeRawBytes(path: [:0]const u8, bytes: []const u8) !void {
     const linux = std.os.linux;
-    const fd_rc = linux.openat(
+    const fd_rc = os_raw.openatPath(
         linux.AT.FDCWD,
         path,
         .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true, .CLOEXEC = true },
@@ -60,7 +61,7 @@ fn writeRawBytes(path: [:0]const u8, bytes: []const u8) !void {
 
     var written: usize = 0;
     while (written < bytes.len) {
-        const w_rc = linux.write(fd, bytes[written..].ptr, bytes.len - written);
+        const w_rc = os_raw.writeSlice(fd, bytes[written..]);
         if (linux.errno(w_rc) != .SUCCESS or w_rc == 0) return error.WriteFailed;
         written += w_rc;
     }
@@ -155,7 +156,7 @@ test "TokenTable.isValid enforces strict Oklab/geometry bounds and authenticates
 test "MmapTokenBuffer rejects corrupt/bad-magic files on open and handles in-place overwrites on pollReload" {
     var bad_path_buf: [128]u8 = @splat(0);
     const bad_path = makePidPath(&bad_path_buf, "bad");
-    defer _ = std.os.linux.unlink(bad_path);
+    defer _ = os_raw.unlinkPath(bad_path);
 
     // 1. Wrong file size rejected on open
     try writeRawBytes(bad_path, "too short");
@@ -184,7 +185,7 @@ test "MmapTokenBuffer rejects corrupt/bad-magic files on open and handles in-pla
     // 5. pollReload ignores corrupt overwrite (in-place and via atomic rename) and preserves previous valid table
     var reload_path_buf: [128]u8 = @splat(0);
     const reload_path = makePidPath(&reload_path_buf, "corrupt_reload");
-    defer _ = std.os.linux.unlink(reload_path);
+    defer _ = os_raw.unlinkPath(reload_path);
 
     var valid_v1 = tokens.TokenTable.nordDefault();
     valid_v1.version = 10;
@@ -230,7 +231,7 @@ test "MmapTokenBuffer double close is safe" {
     const path = makePidPath(&path_buf, "double_close");
     const t = tokens.TokenTable.nordDefault();
     try tokens.writeTokenFile(path, &t);
-    defer _ = std.os.linux.unlink(path);
+    defer _ = os_raw.unlinkPath(path);
 
     var buf = try tokens.MmapTokenBuffer.open(path);
     buf.close();

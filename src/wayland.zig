@@ -1,6 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const linux = std.os.linux;
+const os_raw = @import("os_raw");
 const events = @import("events.zig");
 
 const native_endian = builtin.target.cpu.arch.endian();
@@ -418,10 +419,9 @@ pub const EpollLoop = struct {
         if (self.epoll_fd < 0) return error.InvalidFd;
         if (timeout_ms < -1) return error.InvalidArgument;
         while (true) {
-            const rc = linux.epoll_wait(
+            const rc = os_raw.epollWaitSlice(
                 self.epoll_fd,
                 &self.events_buf,
-                self.events_buf.len,
                 timeout_ms,
             );
             const err = linux.errno(rc);
@@ -565,7 +565,7 @@ pub const WaylandClient = struct {
         const uaddr = initUnixAddr(path_slice);
         var retries: usize = 0;
         while (true) {
-            const conn_rc = linux.connect(sock_fd, @ptrCast(&uaddr.addr), uaddr.len);
+            const conn_rc = os_raw.connectUnix(sock_fd, &uaddr.addr, uaddr.len);
             const conn_err = linux.errno(conn_rc);
             switch (conn_err) {
                 .SUCCESS, .ISCONN => break,
@@ -575,26 +575,18 @@ pub const WaylandClient = struct {
                     while (true) {
                         if (poll_retries >= 64) return error.ConnectTimeout;
                         poll_retries += 1;
-                        var pfd = [_]linux.pollfd{.{
+                        var pfd = linux.pollfd{
                             .fd = sock_fd,
                             .events = linux.POLL.OUT,
                             .revents = 0,
-                        }};
-                        const poll_rc = linux.poll(&pfd, 1, 10);
+                        };
+                        const poll_rc = os_raw.pollOne(&pfd, 10);
                         const poll_err = linux.errno(poll_rc);
                         if (poll_err == .INTR) continue;
                         if (poll_err != .SUCCESS) return error.ConnectFailed;
                         if (poll_rc == 0) continue;
-                        var so_err: i32 = 0;
-                        var so_len: linux.socklen_t = @sizeOf(i32);
-                        const opt_rc = linux.getsockopt(
-                            sock_fd,
-                            linux.SOL.SOCKET,
-                            linux.SO.ERROR,
-                            @ptrCast(&so_err),
-                            &so_len,
-                        );
-                        if (linux.errno(opt_rc) != .SUCCESS or so_err != 0) {
+                        const so_err = os_raw.getsockoptSoError(sock_fd) orelse return error.ConnectFailed;
+                        if (so_err != 0) {
                             return error.ConnectFailed;
                         }
                         break;
@@ -604,8 +596,8 @@ pub const WaylandClient = struct {
                 .AGAIN => {
                     if (retries >= 64) return error.ConnectTimeout;
                     retries += 1;
-                    var dummy: [1]linux.pollfd = @splat(.{ .fd = -1, .events = 0, .revents = 0 });
-                    _ = linux.poll(&dummy, 0, 5);
+                    var dummy: [0]linux.pollfd = .{};
+                    _ = os_raw.pollSlice(&dummy, 5);
                     continue;
                 },
                 .NOENT => return error.FileNotFound,
@@ -615,10 +607,10 @@ pub const WaylandClient = struct {
             }
         }
 
-        var recv_buf: []u8 = try allocator.alloc(u8, RECV_BUF_SIZE);
-        errdefer if (recv_buf.len > 0) allocator.free(recv_buf);
-        var send_buf: []u8 = try allocator.alloc(u8, SEND_BUF_SIZE);
-        errdefer if (send_buf.len > 0) allocator.free(send_buf);
+        const recv_buf = try allocator.alloc(u8, RECV_BUF_SIZE);
+        errdefer allocator.free(recv_buf);
+        const send_buf = try allocator.alloc(u8, SEND_BUF_SIZE);
+        errdefer allocator.free(send_buf);
 
         var client = WaylandClient{
             .allocator = allocator,
@@ -626,11 +618,8 @@ pub const WaylandClient = struct {
             .recv_buf = recv_buf,
             .send_buf = send_buf,
         };
-        sock_fd = -1;
-        recv_buf = &.{};
-        send_buf = &.{};
-        errdefer client.deinit();
         try client.sendGetRegistry();
+        sock_fd = -1;
         return client;
     }
 
@@ -658,10 +647,10 @@ pub const WaylandClient = struct {
             if (fds[1] >= 0) _ = linux.close(fds[1]);
         }
 
-        var recv_buf: []u8 = try allocator.alloc(u8, RECV_BUF_SIZE);
-        errdefer if (recv_buf.len > 0) allocator.free(recv_buf);
-        var send_buf: []u8 = try allocator.alloc(u8, SEND_BUF_SIZE);
-        errdefer if (send_buf.len > 0) allocator.free(send_buf);
+        const recv_buf = try allocator.alloc(u8, RECV_BUF_SIZE);
+        errdefer allocator.free(recv_buf);
+        const send_buf = try allocator.alloc(u8, SEND_BUF_SIZE);
+        errdefer allocator.free(send_buf);
 
         var client = WaylandClient{
             .allocator = allocator,
@@ -670,12 +659,9 @@ pub const WaylandClient = struct {
             .recv_buf = recv_buf,
             .send_buf = send_buf,
         };
+        try client.sendGetRegistry();
         fds[0] = -1;
         fds[1] = -1;
-        recv_buf = &.{};
-        send_buf = &.{};
-        errdefer client.deinit();
-        try client.sendGetRegistry();
         return client;
     }
 
@@ -763,13 +749,10 @@ pub const WaylandClient = struct {
         };
 
         while (sent < self.send_len) {
-            const rc = linux.sendto(
+            const rc = os_raw.sendtoSlice(
                 self.sock_fd,
-                self.send_buf[sent..].ptr,
-                self.send_len - sent,
+                self.send_buf[sent..self.send_len],
                 linux.MSG.NOSIGNAL,
-                null,
-                0,
             );
             const err = linux.errno(rc);
             switch (err) {
@@ -805,13 +788,10 @@ pub const WaylandClient = struct {
 
         var sent: usize = 0;
         while (sent < msg.len) {
-            const rc = linux.sendto(
+            const rc = os_raw.sendtoSlice(
                 self.sock_fd,
-                msg.ptr + sent,
-                msg.len - sent,
+                msg[sent..],
                 linux.MSG.NOSIGNAL,
-                null,
-                0,
             );
             const err = linux.errno(rc);
             switch (err) {
@@ -1321,6 +1301,79 @@ pub const WaylandClient = struct {
         self.recv_len = rem;
     }
 
+    fn recvMore(self: *WaylandClient) !bool {
+        var hit_again = false;
+        if (!self.peer_eof) {
+            while (self.recv_len < self.recv_buf.len) {
+                const rc = os_raw.recvfromSlice(
+                    self.sock_fd,
+                    self.recv_buf[self.recv_len..],
+                    0,
+                );
+                const err = linux.errno(rc);
+                switch (err) {
+                    .SUCCESS => {
+                        if (rc == 0) {
+                            self.peer_eof = true;
+                            break;
+                        }
+                        self.recv_len += rc;
+                    },
+                    .AGAIN => {
+                        hit_again = true;
+                        break;
+                    },
+                    .INTR => continue,
+                    else => return error.RecvFailed,
+                }
+            }
+        }
+        return hit_again;
+    }
+
+    fn dispatchCopy(self: *WaylandClient, msg: []const u8) !void {
+        var dec = try WireDecoder.init(msg);
+        try self.dispatchWireEvent(&dec);
+    }
+
+    fn dispatchBuffered(self: *WaylandClient, dispatched: *usize) !void {
+        var consumed: usize = 0;
+        defer self.compactRecvBuf(consumed);
+
+        const alloc = self.allocator;
+        while (dispatched.* < MAX_DISPATCH_PER_CALL) {
+            const msg_size: usize = blk: {
+                if (self.recv_len - consumed < 8) break :blk 0;
+                const hdr = self.recv_buf[consumed .. consumed + 8];
+                const size_and_opcode = std.mem.readInt(u32, hdr[4..8], native_endian);
+                const msize: usize = @intCast(size_and_opcode >> 16);
+                if (msize < 8 or msize % 4 != 0) {
+                    return error.InvalidMessageSize;
+                }
+                if (msize > RECV_BUF_SIZE) {
+                    return error.MessageTooLarge;
+                }
+                if (msize > self.recv_len - consumed) break :blk 0;
+                break :blk msize;
+            };
+            if (msg_size == 0) break;
+
+            if (msg_size <= 4096) {
+                var stack_buf: [4096]u8 = @splat(0);
+                const msg_copy = stack_buf[0..msg_size];
+                @memcpy(msg_copy, self.recv_buf[consumed .. consumed + msg_size]);
+                try self.dispatchCopy(msg_copy);
+            } else {
+                const heap_buf = try alloc.alloc(u8, msg_size);
+                defer alloc.free(heap_buf);
+                @memcpy(heap_buf, self.recv_buf[consumed .. consumed + msg_size]);
+                try self.dispatchCopy(heap_buf);
+            }
+            consumed += msg_size;
+            dispatched.* += 1;
+        }
+    }
+
     /// Reads pending wire messages from `sock_fd` and dispatches protocol events.
     pub fn readAndDispatch(self: *WaylandClient) !usize {
         if (self.sock_fd < 0 or self.recv_buf.len == 0) return error.NotConnected;
@@ -1328,60 +1381,10 @@ pub const WaylandClient = struct {
         var dispatched: usize = 0;
 
         while (dispatched < MAX_DISPATCH_PER_CALL) {
-            var hit_again = false;
-            if (!self.peer_eof) {
-                while (self.recv_len < self.recv_buf.len) {
-                    const rc = linux.recvfrom(
-                        self.sock_fd,
-                        self.recv_buf[self.recv_len..].ptr,
-                        self.recv_buf.len - self.recv_len,
-                        0,
-                        null,
-                        null,
-                    );
-                    const err = linux.errno(rc);
-                    switch (err) {
-                        .SUCCESS => {
-                            if (rc == 0) {
-                                self.peer_eof = true;
-                                break;
-                            }
-                            self.recv_len += rc;
-                        },
-                        .AGAIN => {
-                            hit_again = true;
-                            break;
-                        },
-                        .INTR => continue,
-                        else => return error.RecvFailed,
-                    }
-                }
-            }
-
-            var consumed: usize = 0;
-            defer self.compactRecvBuf(consumed);
-
-            while (dispatched < MAX_DISPATCH_PER_CALL and self.recv_len - consumed >= 8) {
-                const slice = self.recv_buf[consumed..self.recv_len];
-                const size_and_opcode = std.mem.readInt(u32, slice[4..8], native_endian);
-                const msg_size: usize = @intCast(size_and_opcode >> 16);
-                if (msg_size < 8 or msg_size % 4 != 0) {
-                    return error.InvalidMessageSize;
-                }
-                if (msg_size > self.recv_buf.len) {
-                    return error.MessageTooLarge;
-                }
-                if (msg_size > slice.len) break;
-
-                var dec = try WireDecoder.init(slice[0..msg_size]);
-                try self.dispatchWireEvent(&dec);
-                consumed += msg_size;
-                dispatched += 1;
-            }
-
-            const made_progress = consumed > 0;
-            self.compactRecvBuf(consumed);
-            consumed = 0;
+            const hit_again = try self.recvMore();
+            const prev_len = self.recv_len;
+            try self.dispatchBuffered(&dispatched);
+            const made_progress = self.recv_len < prev_len;
 
             if (dispatched >= MAX_DISPATCH_PER_CALL) break;
 

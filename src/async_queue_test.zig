@@ -1,4 +1,5 @@
 const std = @import("std");
+const os_raw = @import("os_raw");
 const aq = @import("async_queue.zig");
 
 test "AsyncWakeQueue delivers multi-producer background messages and wakes Linux eventfd" {
@@ -124,15 +125,15 @@ test "partial drain re-signals eventfd so poll sees POLLIN and acknowledgeWake r
     try std.testing.expectEqual(@as(usize, 3), q.pendingCount());
 
     // Remaining items must keep wakeFd POLLIN-ready for level-triggered loops
-    var pfd = [_]std.os.linux.pollfd{.{
+    var pfd = std.os.linux.pollfd{
         .fd = q.wakeFd(),
         .events = std.os.linux.POLL.IN,
         .revents = 0,
-    }};
-    const rc = std.os.linux.poll(&pfd, 1, 0);
+    };
+    const rc = os_raw.pollOne(&pfd, 0);
     try std.testing.expectEqual(std.os.linux.E.SUCCESS, std.os.linux.errno(rc));
     try std.testing.expectEqual(@as(usize, 1), rc);
-    try std.testing.expect((pfd[0].revents & std.os.linux.POLL.IN) != 0);
+    try std.testing.expect((pfd.revents & std.os.linux.POLL.IN) != 0);
     try std.testing.expect(q.acknowledgeWake());
 
     // Drain remaining 3 items -> wakeFd is now quiet
@@ -171,12 +172,12 @@ test "AsyncWakeQueue concurrent producers and polling consumer lose zero wakeups
     var received: usize = 0;
     var tag_sum: u64 = 0;
     while (received < total_expected) {
-        var pfd = [_]std.os.linux.pollfd{.{
+        var pfd = std.os.linux.pollfd{
             .fd = q.wakeFd(),
             .events = std.os.linux.POLL.IN,
             .revents = 0,
-        }};
-        const rc = std.os.linux.poll(&pfd, 1, 1000);
+        };
+        const rc = os_raw.pollOne(&pfd, 1000);
         if (std.os.linux.errno(rc) == .INTR) continue;
         try std.testing.expect(rc > 0);
         try std.testing.expect(q.acknowledgeWake());

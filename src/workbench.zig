@@ -119,9 +119,10 @@ pub const Workbench = struct {
     pub fn deinit(self: *Workbench) void {
         if (self.deinitialized) return;
         self.deinitialized = true;
-        if (self.mmap_tokens) |*buf| {
-            buf.close();
+        if (self.mmap_tokens != null) {
+            var old_tok = self.mmap_tokens.?;
             self.mmap_tokens = null;
+            old_tok.close();
         }
         if (self.last_json) |buf| {
             self.allocator.free(buf);
@@ -163,12 +164,16 @@ pub const Workbench = struct {
         const json_copy = try self.allocator.dupe(u8, json_bytes);
         errdefer self.allocator.free(json_copy);
 
-        self.commitScene(.{
-            .arena = next_arena,
-            .strings = next_strings,
-            .json_copy = json_copy,
-            .source = .json,
-        });
+        if (self.last_json) |old_json| {
+            self.allocator.free(old_json);
+        }
+        self.string_arena.deinit();
+        self.arena.deinit();
+
+        self.arena = next_arena;
+        self.string_arena = next_strings;
+        self.last_json = json_copy;
+        self.scene_source = .json;
         self.dirty = true;
     }
 
@@ -178,12 +183,16 @@ pub const Workbench = struct {
 
         try populateGallery(&next_arena, &self.token_table);
 
-        self.commitScene(.{
-            .arena = next_arena,
-            .strings = std.heap.ArenaAllocator.init(self.allocator),
-            .json_copy = null,
-            .source = .builtin_gallery,
-        });
+        if (self.last_json) |old_json| {
+            self.allocator.free(old_json);
+        }
+        self.string_arena.deinit();
+        self.arena.deinit();
+
+        self.arena = next_arena;
+        self.string_arena = std.heap.ArenaAllocator.init(self.allocator);
+        self.last_json = null;
+        self.scene_source = .builtin_gallery;
         self.dirty = true;
     }
 
@@ -200,18 +209,28 @@ pub const Workbench = struct {
         var committed = false;
         errdefer if (!committed) next_buf.close();
 
-        const next_table = next_buf.current().*;
-        var next_scene_opt = try self.buildSceneForTable(&next_table);
+        const next_table = next_buf.active;
+        var next_scene_opt = try buildSceneForTable(self.allocator, self.scene_source, self.last_json, next_table);
         errdefer if (next_scene_opt) |*s| s.deinit(self.allocator);
 
-        if (self.mmap_tokens) |*old_buf| {
+        if (self.mmap_tokens != null) {
+            var old_buf = self.mmap_tokens.?;
+            self.mmap_tokens = null;
             old_buf.close();
         }
         self.mmap_tokens = next_buf;
         committed = true;
 
         if (next_scene_opt) |next_scene| {
-            self.commitScene(next_scene);
+            if (self.last_json) |old_json| {
+                self.allocator.free(old_json);
+            }
+            self.string_arena.deinit();
+            self.arena.deinit();
+            self.arena = next_scene.arena;
+            self.string_arena = next_scene.strings;
+            self.last_json = next_scene.json_copy;
+            self.scene_source = next_scene.source;
         }
         self.token_table = next_table;
         self.token_generation = next_table.version;
@@ -219,20 +238,28 @@ pub const Workbench = struct {
     }
 
     pub fn pollTokenReload(self: *Workbench) !bool {
-        const buf = if (self.mmap_tokens) |*b| b else return false;
-        const disk_changed = buf.pollReload();
-        const cur_table = buf.current();
+        if (self.mmap_tokens == null) return false;
+        const disk_changed = self.mmap_tokens.?.pollReload();
+        const cur_table = self.mmap_tokens.?.active;
         const out_of_sync = (cur_table.version != self.token_generation) or
             (cur_table.checksum != self.token_table.checksum);
         if (!disk_changed and !out_of_sync) return false;
 
-        var next_scene_opt = try self.buildSceneForTable(cur_table);
+        var next_scene_opt = try buildSceneForTable(self.allocator, self.scene_source, self.last_json, cur_table);
         errdefer if (next_scene_opt) |*s| s.deinit(self.allocator);
 
         if (next_scene_opt) |next_scene| {
-            self.commitScene(next_scene);
+            if (self.last_json) |old_json| {
+                self.allocator.free(old_json);
+            }
+            self.string_arena.deinit();
+            self.arena.deinit();
+            self.arena = next_scene.arena;
+            self.string_arena = next_scene.strings;
+            self.last_json = next_scene.json_copy;
+            self.scene_source = next_scene.source;
         }
-        self.token_table = cur_table.*;
+        self.token_table = cur_table;
         self.token_generation = self.token_table.version;
         self.dirty = true;
         return true;
@@ -303,35 +330,40 @@ pub const Workbench = struct {
         return self.last_frame_us > self.budget_us;
     }
 
-    fn buildSceneForTable(self: *Workbench, table: *const tokens.TokenTable) !?BuiltScene {
-        switch (self.scene_source) {
+    fn buildSceneForTable(
+        allocator: std.mem.Allocator,
+        scene_source: SceneSource,
+        last_json: ?[]const u8,
+        table: tokens.TokenTable,
+    ) !?BuiltScene {
+        switch (scene_source) {
             .none => return null,
             .builtin_gallery => {
-                var next_arena = core.LayoutArena.init(self.allocator);
+                var next_arena = core.LayoutArena.init(allocator);
                 errdefer next_arena.deinit();
-                try populateGallery(&next_arena, table);
+                try populateGallery(&next_arena, &table);
                 return .{
                     .arena = next_arena,
-                    .strings = std.heap.ArenaAllocator.init(self.allocator),
+                    .strings = std.heap.ArenaAllocator.init(allocator),
                     .json_copy = null,
                     .source = .builtin_gallery,
                 };
             },
             .json => {
-                const json_bytes = self.last_json orelse return null;
-                var next_arena = core.LayoutArena.init(self.allocator);
+                const json_bytes = last_json orelse return null;
+                var next_arena = core.LayoutArena.init(allocator);
                 errdefer next_arena.deinit();
-                var next_strings = std.heap.ArenaAllocator.init(self.allocator);
+                var next_strings = std.heap.ArenaAllocator.init(allocator);
                 errdefer next_strings.deinit();
                 _ = try declarative.loadJsonIntoArena(
-                    self.allocator,
+                    allocator,
                     next_strings.allocator(),
                     &next_arena,
-                    table,
+                    &table,
                     json_bytes,
                 );
-                const json_copy = try self.allocator.dupe(u8, json_bytes);
-                errdefer self.allocator.free(json_copy);
+                const json_copy = try allocator.dupe(u8, json_bytes);
+                errdefer allocator.free(json_copy);
                 return .{
                     .arena = next_arena,
                     .strings = next_strings,
@@ -340,19 +372,6 @@ pub const Workbench = struct {
                 };
             },
         }
-    }
-
-    fn commitScene(self: *Workbench, scene: BuiltScene) void {
-        if (self.last_json) |old_json| {
-            self.allocator.free(old_json);
-        }
-        self.string_arena.deinit();
-        self.arena.deinit();
-
-        self.arena = scene.arena;
-        self.string_arena = scene.strings;
-        self.last_json = scene.json_copy;
-        self.scene_source = scene.source;
     }
 
     fn appendPhysicalQuadAssumeCapacity(
@@ -384,36 +403,43 @@ pub const Workbench = struct {
 
     fn appendTreeHudNode(self: *Workbench, idx: u16, active_clip: [4]f32) void {
         if (isClipEmpty(active_clip)) return;
-        const slice = self.arena.nodes.slice();
-        const rect = slice.items(.rect)[idx];
-        const kind = slice.items(.kind)[idx];
-        const radius = slice.items(.corner_radius)[idx];
+        const node_info = blk: {
+            const slice = self.arena.nodes.slice();
+            break :blk .{
+                .rect = slice.items(.rect)[idx],
+                .kind = slice.items(.kind)[idx],
+                .radius = slice.items(.corner_radius)[idx],
+                .clip_children = slice.items(.scroll_props)[idx].clip_children,
+                .first_child = slice.items(.first_child)[idx],
+                .interactive = isInteractiveNode(&self.arena, idx),
+            };
+        };
 
         if (self.hud_flags.show_layout_bounds) {
-            const border_col = switch (kind) {
+            const border_col = switch (node_info.kind) {
                 .vstack, .hstack, .zstack, .grid => core.Nord.frost_1,
                 else => core.Nord.aurora_purple,
             };
-            if (self.appendPhysicalQuadAssumeCapacity(rect, core.Nord.transparent, border_col, 0.0, 1.0, active_clip)) {
+            if (self.appendPhysicalQuadAssumeCapacity(node_info.rect, core.Nord.transparent, border_col, 0.0, 1.0, active_clip)) {
                 self.hud_quad_count += 1;
             }
         }
 
-        if (self.hud_flags.show_hit_targets and isInteractiveNode(&self.arena, idx)) {
+        if (self.hud_flags.show_hit_targets and node_info.interactive) {
             const ok_border = self.token_table.accent_success.toSrgb();
             const warn_border = self.token_table.accent_danger.toSrgb();
-            const too_small = rect.w < MIN_TOUCH_TARGET_DP or rect.h < MIN_TOUCH_TARGET_DP;
+            const too_small = node_info.rect.w < MIN_TOUCH_TARGET_DP or node_info.rect.h < MIN_TOUCH_TARGET_DP;
             const border_col = if (too_small) warn_border else ok_border;
             const fill_col = withAlpha(border_col, if (too_small) 0.28 else 0.18);
-            if (self.appendPhysicalQuadAssumeCapacity(rect, fill_col, border_col, radius, 1.5 * self.scale_factor, active_clip)) {
+            if (self.appendPhysicalQuadAssumeCapacity(node_info.rect, fill_col, border_col, node_info.radius, 1.5 * self.scale_factor, active_clip)) {
                 self.hud_quad_count += 1;
             }
         }
 
         var child_clip = active_clip;
-        if (slice.items(.scroll_props)[idx].clip_children) {
-            if (!isPositiveFiniteRect(rect)) return;
-            const phys = core.snapRectToPhysical(rect, self.scale_factor);
+        if (node_info.clip_children) {
+            if (!isPositiveFiniteRect(node_info.rect)) return;
+            const phys = core.snapRectToPhysical(node_info.rect, self.scale_factor);
             child_clip = .{
                 @max(active_clip[0], phys.x),
                 @max(active_clip[1], phys.y),
@@ -423,10 +449,11 @@ pub const Workbench = struct {
             if (isClipEmpty(child_clip)) return;
         }
 
-        const next_siblings = slice.items(.next_sibling);
-        var cur: ?u16 = slice.items(.first_child)[idx];
-        while (cur) |c| : (cur = next_siblings[c]) {
+        var cur: ?u16 = node_info.first_child;
+        while (cur) |c| {
+            const next_sib = self.arena.nodes.slice().items(.next_sibling)[c];
             self.appendTreeHudNode(c, child_clip);
+            cur = next_sib;
         }
     }
 

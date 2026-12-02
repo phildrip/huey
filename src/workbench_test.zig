@@ -1,4 +1,5 @@
 const std = @import("std");
+const os_raw = @import("os_raw");
 const workbench = @import("workbench.zig");
 const tokens = @import("tokens.zig");
 const core = @import("core.zig");
@@ -66,7 +67,7 @@ test "Workbench: mmap token file hot-reload updates generation and re-renders" {
 
     var path_buf: [256]u8 = @splat(0);
     const tmp_path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_wb_test_{d}.tok", .{std.os.linux.getpid()}, 0);
-    defer _ = std.os.linux.unlink(tmp_path.ptr);
+    defer _ = os_raw.unlinkPath(tmp_path);
 
     var tbl = tokens.TokenTable.nordDefault();
     tbl.version = 1;
@@ -245,7 +246,7 @@ test "Workbench: double pollTokenReload, error atomicity, embedded NUL path, and
 
     var path_buf: [256]u8 = @splat(0);
     const tmp_path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_wb_adv_{d}.tok", .{std.os.linux.getpid()}, 0);
-    defer _ = std.os.linux.unlink(tmp_path.ptr);
+    defer _ = os_raw.unlinkPath(tmp_path);
 
     var tbl = tokens.TokenTable.nordDefault();
     tbl.version = 1;
@@ -301,7 +302,7 @@ test "Workbench: OOM atomicity on loadSceneJson, attachTokenFile, pollTokenReloa
 
     var path_buf: [256]u8 = @splat(0);
     const tmp_path = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui_wb_oom_{d}.tok", .{std.os.linux.getpid()}, 0);
-    defer _ = std.os.linux.unlink(tmp_path.ptr);
+    defer _ = os_raw.unlinkPath(tmp_path);
 
     var tbl = tokens.TokenTable.nordDefault();
     tbl.version = 1;

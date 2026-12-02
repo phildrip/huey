@@ -1,6 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const linux = std.os.linux;
+const os_raw = @import("os_raw");
 const events = @import("events.zig");
 const aq = @import("async_queue.zig");
 const wl = @import("wayland.zig");
@@ -228,7 +229,7 @@ test "WaylandClient translates handlePointerAxis and evdev handleKey (ESC, ENTER
 fn readPeerBytes(peer_fd: i32, out: []u8) !usize {
     var total: usize = 0;
     while (total < out.len) {
-        const rc = linux.recvfrom(peer_fd, out[total..].ptr, out.len - total, 0, null, null);
+        const rc = os_raw.recvfromSlice(peer_fd, out[total..], 0);
         const err = linux.errno(rc);
         switch (err) {
             .SUCCESS => {
@@ -351,7 +352,7 @@ test "WaylandClient.readAndDispatch handles incoming compositor events over sock
             var enc = wl.WireEncoder.init(&buf);
             try build(&enc);
             const msg = try enc.finish(obj, op);
-            const rc = linux.sendto(peer, msg.ptr, msg.len, linux.MSG.NOSIGNAL, null, 0);
+            const rc = os_raw.sendtoSlice(peer, msg, linux.MSG.NOSIGNAL);
             try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
         }
     }.send;
@@ -403,7 +404,7 @@ test "WaylandClient.readAndDispatch handles incoming compositor events over sock
     var scale_enc = wl.WireEncoder.init(&scale_buf);
     try scale_enc.writeU32(240); // 2.0x
     const scale_msg = try scale_enc.finish(surf.fractional_scale_id, 0);
-    _ = linux.sendto(peer, scale_msg.ptr, scale_msg.len, linux.MSG.NOSIGNAL, null, 0);
+    _ = os_raw.sendtoSlice(peer, scale_msg, linux.MSG.NOSIGNAL);
 
     var cfg_buf: [32]u8 = @splat(0);
     var cfg_enc = wl.WireEncoder.init(&cfg_buf);
@@ -411,7 +412,7 @@ test "WaylandClient.readAndDispatch handles incoming compositor events over sock
     try cfg_enc.writeU32(1280);
     try cfg_enc.writeU32(40);
     const cfg_msg = try cfg_enc.finish(surf.layer_surface_id, 0);
-    _ = linux.sendto(peer, cfg_msg.ptr, cfg_msg.len, linux.MSG.NOSIGNAL, null, 0);
+    _ = os_raw.sendtoSlice(peer, cfg_msg, linux.MSG.NOSIGNAL);
 
     const n2 = try client.readAndDispatch();
     try std.testing.expectEqual(@as(usize, 3), n2);
@@ -426,7 +427,7 @@ test "WaylandClient.readAndDispatch handles incoming compositor events over sock
 fn sendAllPeer(peer: i32, data: []const u8) !void {
     var sent: usize = 0;
     while (sent < data.len) {
-        const rc = linux.sendto(peer, data.ptr + sent, data.len - sent, linux.MSG.NOSIGNAL, null, 0);
+        const rc = os_raw.sendtoSlice(peer, data[sent..], linux.MSG.NOSIGNAL);
         const err = linux.errno(rc);
         switch (err) {
             .SUCCESS => sent += rc,
@@ -532,8 +533,7 @@ test "C2: readAndDispatch compacts consumed frames on error and send_buf preserv
         var init_drain: [128]u8 = @splat(0);
         _ = try readPeerBytes(client.peerFd(), &init_drain);
 
-        var sndbuf: i32 = 4096;
-        _ = linux.setsockopt(client.fd(), linux.SOL.SOCKET, linux.SO.SNDBUF, @ptrCast(&sndbuf), @sizeOf(i32));
+        _ = os_raw.setsockoptI32(client.fd(), linux.SOL.SOCKET, linux.SO.SNDBUF, 4096);
 
         try client.simulateRegistryGlobal(1, "wl_compositor", 5);
         try client.simulateRegistryGlobal(2, "zwlr_layer_shell_v1", 4);
@@ -604,8 +604,8 @@ test "C3 & C4: double deinit is idempotent and connect() cleans up fd cleanly on
     var path_buf: [108]u8 = @splat(0);
     const sock_path_z = try std.fmt.bufPrintSentinel(&path_buf, "/tmp/ziggui-wl-conn-{d}.sock", .{linux.getpid()}, 0);
     const sock_path: []const u8 = sock_path_z;
-    _ = linux.unlink(sock_path_z);
-    defer _ = linux.unlink(sock_path_z);
+    _ = os_raw.unlinkPath(sock_path_z);
+    defer _ = os_raw.unlinkPath(sock_path_z);
 
     const srv_rc = linux.socket(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.NONBLOCK | linux.SOCK.CLOEXEC, 0);
     try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(srv_rc));
@@ -615,7 +615,7 @@ test "C3 & C4: double deinit is idempotent and connect() cleans up fd cleanly on
     var addr = linux.sockaddr.un{ .family = linux.AF.UNIX, .path = @splat(0) };
     @memcpy(addr.path[0..sock_path.len], sock_path);
     const addr_len: linux.socklen_t = @intCast(@offsetOf(linux.sockaddr.un, "path") + sock_path.len + 1);
-    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.bind(srv_fd, @ptrCast(&addr), addr_len)));
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(os_raw.bindUnix(srv_fd, &addr, addr_len)));
     try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.listen(srv_fd, 4)));
 
     var real_client = try wl.WaylandClient.connect(std.testing.allocator, sock_path_z);
@@ -940,4 +940,41 @@ test "WaylandClient.connect rejects embedded and leading NUL socket paths" {
         error.InvalidSocketPath,
         wl.WaylandClient.connect(std.testing.allocator, "/tmp/foo\x00bar"),
     );
+}
+
+test "readAndDispatch delivers wl_pointer.motion with 0 heap allocations" {
+    var client = try wl.WaylandClient.initLoopback(std.testing.allocator);
+    defer client.deinit();
+
+    try client.simulateRegistryGlobal(1, "wl_seat", 7);
+    var cap_buf: [16]u8 = @splat(0);
+    var cap_enc = wl.WireEncoder.init(&cap_buf);
+    try cap_enc.writeU32(1); // pointer capability
+    try sendAllPeer(client.peerFd(), try cap_enc.finish(client.seat_id, 0));
+    try std.testing.expectEqual(@as(usize, 1), try client.readAndDispatch());
+    try std.testing.expect(client.pointer_id != 0);
+
+    // Prepare wl_pointer.motion frame
+    var motion_buf: [32]u8 = @splat(0);
+    var motion_enc = wl.WireEncoder.init(&motion_buf);
+    try motion_enc.writeU32(123); // time
+    try motion_enc.writeFixed(314.5);
+    try motion_enc.writeFixed(159.25);
+    try sendAllPeer(client.peerFd(), try motion_enc.finish(client.pointer_id, 2));
+
+    var fail_alloc = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
+    const orig_alloc = client.allocator;
+    client.allocator = fail_alloc.allocator();
+    defer client.allocator = orig_alloc;
+
+    const dispatched = try client.readAndDispatch();
+    try std.testing.expectEqual(@as(usize, 1), dispatched);
+    try std.testing.expectEqual(@as(usize, 0), fail_alloc.alloc_index);
+    try std.testing.expectEqual(@as(usize, 0), fail_alloc.allocated_bytes);
+
+    const evs = client.drainInputEvents();
+    try std.testing.expectEqual(@as(usize, 1), evs.len);
+    try std.testing.expect(evs[0] == .pointer_move);
+    try std.testing.expectApproxEqAbs(@as(f32, 314.5), evs[0].pointer_move.x, 0.01);
+    try std.testing.expectApproxEqAbs(@as(f32, 159.25), evs[0].pointer_move.y, 0.01);
 }

@@ -1,6 +1,6 @@
 const std = @import("std");
-const builtin = @import("builtin");
 const linux = std.os.linux;
+const os_raw = @import("os_raw");
 const core = @import("core.zig");
 
 pub const MAGIC: u32 = 0x5A47544B; // "ZGTK"
@@ -283,72 +283,6 @@ pub const TokenTable = extern struct {
     }
 };
 
-// Kernel `struct stat` matching Linux ABI for `fstat`/`fstatat64` (works on Linux 3.10+ / Android API 24+).
-const KernelStat = switch (builtin.target.cpu.arch) {
-    .x86_64 => extern struct {
-        dev: u64,
-        ino: u64,
-        nlink: u64,
-        mode: u32,
-        uid: u32,
-        gid: u32,
-        __pad0: u32,
-        rdev: u64,
-        size: i64,
-        blksize: i64,
-        blocks: i64,
-        atime_sec: i64,
-        atime_nsec: i64,
-        mtime_sec: i64,
-        mtime_nsec: i64,
-        ctime_sec: i64,
-        ctime_nsec: i64,
-        __unused: [3]i64,
-    },
-    .aarch64, .riscv64, .loongarch64 => extern struct {
-        dev: u64,
-        ino: u64,
-        mode: u32,
-        nlink: u32,
-        uid: u32,
-        gid: u32,
-        rdev: u64,
-        __pad1: u64,
-        size: i64,
-        blksize: i32,
-        __pad2: i32,
-        blocks: i64,
-        atime_sec: i64,
-        atime_nsec: i64,
-        mtime_sec: i64,
-        mtime_nsec: i64,
-        ctime_sec: i64,
-        ctime_nsec: i64,
-        __unused4: u32,
-        __unused5: u32,
-    },
-    else => @compileError("Unsupported architecture for KernelStat"),
-};
-
-fn linuxFstat(fd: i32, st: *KernelStat) linux.E {
-    while (true) {
-        const rc = linux.syscall2(.fstat, @as(usize, @bitCast(@as(isize, fd))), @intFromPtr(st));
-        const err = linux.errno(rc);
-        if (err == .INTR) continue;
-        return err;
-    }
-}
-
-fn linuxFstatat(dirfd: i32, path: [*:0]const u8, st: *KernelStat, flags: u32) linux.E {
-    const sys: linux.SYS = if (@hasField(linux.SYS, "fstatat64")) .fstatat64 else .newfstatat;
-    while (true) {
-        const rc = linux.syscall4(sys, @as(usize, @bitCast(@as(isize, dirfd))), @intFromPtr(path), @intFromPtr(st), flags);
-        const err = linux.errno(rc);
-        if (err == .INTR) continue;
-        return err;
-    }
-}
-
 var tmp_seq: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
 
 /// Computes checksum on a copy, validates it, and atomically writes to `path` via exclusive temp file + renameat.
@@ -378,7 +312,7 @@ pub fn writeTokenFile(path: [:0]const u8, table: *const TokenTable) !void {
             break :blk std.fmt.bufPrintSentinel(&tmp_buf, "{s}/.zgt.{d}.{d}", .{ prefix, pid, seq }, 0) catch return error.NameTooLong;
         } else std.fmt.bufPrintSentinel(&tmp_buf, ".zgt.{d}.{d}", .{ pid, seq }, 0) catch return error.NameTooLong;
 
-        const rc = linux.openat(linux.AT.FDCWD, tmp_path, .{
+        const rc = os_raw.openatPath(linux.AT.FDCWD, tmp_path, .{
             .ACCMODE = .WRONLY,
             .CREAT = true,
             .EXCL = true,
@@ -398,12 +332,12 @@ pub fn writeTokenFile(path: [:0]const u8, table: *const TokenTable) !void {
     var fd_open = true;
     errdefer {
         if (fd_open) _ = linux.close(fd);
-        _ = linux.unlinkat(linux.AT.FDCWD, tmp_path, 0);
+        _ = os_raw.unlinkatPath(linux.AT.FDCWD, tmp_path, 0);
     }
 
     var written: usize = 0;
     while (written < bytes.len) {
-        const rc = linux.write(fd, bytes[written..].ptr, bytes.len - written);
+        const rc = os_raw.writeSlice(fd, bytes[written..]);
         const err = linux.errno(rc);
         switch (err) {
             .SUCCESS => {
@@ -422,7 +356,7 @@ pub fn writeTokenFile(path: [:0]const u8, table: *const TokenTable) !void {
     }
 
     while (true) {
-        const rc = linux.renameat(linux.AT.FDCWD, tmp_path, linux.AT.FDCWD, path);
+        const rc = os_raw.renameatPath(linux.AT.FDCWD, tmp_path, linux.AT.FDCWD, path);
         const err = linux.errno(rc);
         switch (err) {
             .SUCCESS => break,
@@ -434,7 +368,7 @@ pub fn writeTokenFile(path: [:0]const u8, table: *const TokenTable) !void {
 
 pub const MmapTokenBuffer = struct {
     fd: i32 = -1,
-    mapped: ?[*]const u8 = null,
+    mapped: os_raw.MappedRegion = .{},
     dev: u64 = 0,
     ino: u64 = 0,
     path_buf: [4096]u8 = @splat(0),
@@ -450,7 +384,7 @@ pub const MmapTokenBuffer = struct {
         const dst = std.mem.asBytes(&candidate);
         var total: usize = 0;
         while (total < dst.len) {
-            const rc = linux.pread(fd, dst[total..].ptr, dst.len - total, @intCast(total));
+            const rc = os_raw.preadSlice(fd, dst[total..], @intCast(total));
             const err = linux.errno(rc);
             switch (err) {
                 .SUCCESS => {
@@ -469,14 +403,14 @@ pub const MmapTokenBuffer = struct {
 
     fn openAndMap(path: [:0]const u8) !struct {
         fd: i32,
-        mapped: [*]const u8,
+        mapped: os_raw.MappedRegion,
         dev: u64,
         ino: u64,
         table: TokenTable,
     } {
         const fd: i32 = blk: {
             while (true) {
-                const rc = linux.openat(
+                const rc = os_raw.openatPath(
                     linux.AT.FDCWD,
                     path,
                     .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true },
@@ -492,8 +426,8 @@ pub const MmapTokenBuffer = struct {
         };
         errdefer _ = linux.close(fd);
 
-        var st: KernelStat = std.mem.zeroes(KernelStat);
-        if (linuxFstat(fd, &st) != .SUCCESS) {
+        var st: os_raw.KernelStat = std.mem.zeroes(os_raw.KernelStat);
+        if (os_raw.fstatFd(fd, &st) != .SUCCESS) {
             return error.StatFailed;
         }
         if ((st.mode & linux.S.IFMT) != linux.S.IFREG) {
@@ -504,19 +438,7 @@ pub const MmapTokenBuffer = struct {
         }
 
         const candidate = try preadTokenTable(fd);
-
-        const map_rc = linux.mmap(
-            null,
-            @sizeOf(TokenTable),
-            .{ .READ = true },
-            .{ .TYPE = .SHARED },
-            fd,
-            0,
-        );
-        if (linux.errno(map_rc) != .SUCCESS) {
-            return error.MmapFailed;
-        }
-        const mapped: [*]const u8 = @ptrFromInt(map_rc);
+        const mapped = try os_raw.MappedRegion.mapReadOnly(fd, @sizeOf(TokenTable));
 
         return .{
             .fd = fd,
@@ -549,10 +471,7 @@ pub const MmapTokenBuffer = struct {
 
     /// Unmaps the token buffer and closes its fd cleanly. Safe on double-close.
     pub fn close(self: *MmapTokenBuffer) void {
-        if (self.mapped) |ptr| {
-            _ = linux.munmap(ptr, @sizeOf(TokenTable));
-            self.mapped = null;
-        }
+        self.mapped.unmap();
         if (self.fd >= 0) {
             _ = linux.close(self.fd);
             self.fd = -1;
@@ -566,10 +485,10 @@ pub const MmapTokenBuffer = struct {
 
     /// Polls disk for updates via `fstatat`/`fstat` + `pread`; swaps into `active` only when valid and version/checksum changed.
     pub fn pollReload(self: *MmapTokenBuffer) bool {
-        if (self.fd < 0 or self.mapped == null) return false;
+        if (self.fd < 0 or !self.mapped.isMapped()) return false;
 
-        var path_st: KernelStat = std.mem.zeroes(KernelStat);
-        if (linuxFstatat(linux.AT.FDCWD, self.pathSlice(), &path_st, 0) != .SUCCESS) {
+        var path_st: os_raw.KernelStat = std.mem.zeroes(os_raw.KernelStat);
+        if (os_raw.fstatatPath(linux.AT.FDCWD, self.pathSlice(), &path_st, 0) != .SUCCESS) {
             return false;
         }
         if ((path_st.mode & linux.S.IFMT) != linux.S.IFREG or path_st.size != @sizeOf(TokenTable)) {
@@ -578,9 +497,7 @@ pub const MmapTokenBuffer = struct {
 
         if (path_st.dev != self.dev or path_st.ino != self.ino) {
             const next = openAndMap(self.pathSlice()) catch return false;
-            if (self.mapped) |old_ptr| {
-                _ = linux.munmap(old_ptr, @sizeOf(TokenTable));
-            }
+            self.mapped.unmap();
             if (self.fd >= 0) {
                 _ = linux.close(self.fd);
             }
@@ -596,8 +513,8 @@ pub const MmapTokenBuffer = struct {
             return false;
         }
 
-        var fd_st: KernelStat = std.mem.zeroes(KernelStat);
-        if (linuxFstat(self.fd, &fd_st) != .SUCCESS) {
+        var fd_st: os_raw.KernelStat = std.mem.zeroes(os_raw.KernelStat);
+        if (os_raw.fstatFd(self.fd, &fd_st) != .SUCCESS) {
             return false;
         }
         if ((fd_st.mode & linux.S.IFMT) != linux.S.IFREG or fd_st.size != @sizeOf(TokenTable)) {

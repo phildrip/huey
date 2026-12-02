@@ -1,5 +1,6 @@
 const std = @import("std");
 const linux = std.os.linux;
+const os_raw = @import("os_raw");
 
 pub const CAPACITY: usize = 256;
 pub const MAX_PAYLOAD_BYTES: usize = 64;
@@ -83,7 +84,7 @@ pub const AsyncWakeQueue = struct {
         const val: u64 = 1;
         const bytes = std.mem.asBytes(&val);
         while (true) {
-            const rc = linux.write(fd, bytes.ptr, bytes.len);
+            const rc = os_raw.writeSlice(fd, bytes);
             const err = linux.errno(rc);
             switch (err) {
                 .SUCCESS, .AGAIN => return,
@@ -124,7 +125,7 @@ pub const AsyncWakeQueue = struct {
         var val: u64 = 0;
         const bytes = std.mem.asBytes(&val);
         while (true) {
-            const rc = linux.read(fd, bytes.ptr, bytes.len);
+            const rc = os_raw.readSlice(fd, bytes);
             const err = linux.errno(rc);
             switch (err) {
                 .SUCCESS => return rc == @sizeOf(u64),
