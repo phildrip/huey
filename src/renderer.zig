@@ -35,6 +35,7 @@ extern "c" fn huey_sg_render(
     quad_stride: usize,
     clear_rgba: [*]const f32,
     round_clip: [*]const f32,
+    srgb_fb: f32,
 ) void;
 
 pub const MAX_QUADS: usize = 2048;
@@ -154,7 +155,7 @@ const vs_source: [*:0]const u8 =
     \\    v_uv_rect = a_uv_rect;
     \\    v_color = vec4(vsSanitizeUnit(a_color.r), vsSanitizeUnit(a_color.g), vsSanitizeUnit(a_color.b), vsSanitizeUnit(a_color.a));
     \\    v_border_color = vec4(vsSanitizeUnit(a_border_color.r), vsSanitizeUnit(a_border_color.g), vsSanitizeUnit(a_border_color.b), vsSanitizeUnit(a_border_color.a));
-    \\    v_color_lin = is_glyph ? vec4(0.0) : vsSrgbToLinear(v_color);
+    \\    v_color_lin = vsSrgbToLinear(v_color);
     \\    v_border_lin = is_glyph ? vec4(0.0) : vsSrgbToLinear(v_border_color);
     \\    v_aux_lin = is_surface
     \\        ? vsSrgbToLinear(vec4(vsSanitizeUnit(a_uv_rect.r), vsSanitizeUnit(a_uv_rect.g), vsSanitizeUnit(a_uv_rect.b), v_color.a))
@@ -172,6 +173,7 @@ const fs_source: [*:0]const u8 =
     \\
     \\uniform sampler2D u_atlas;
     \\uniform vec4 u_round_clip;
+    \\uniform float u_srgb_fb;
     \\
     \\in vec2 v_local_px;
     \\flat in vec2 v_half_size;
@@ -195,6 +197,23 @@ const fs_source: [*:0]const u8 =
     \\    return clamp(mix(lo, hi, step(vec3(0.0031308), x)), 0.0, 1.0);
     \\}
     \\
+    \\// C1-smooth +/-0.95px coverage ramp (Gaussian-like roll-off without Mach-band kinks;
+    \\// spans diagonal pixel pitch & PenTile R/B subpixels cleanly inside the 2.0px quad pad).
+    \\float aaCoverage(float d) {
+    \\    return 1.0 - smoothstep(-0.95, 0.95, d);
+    \\}
+    \\
+    \\float aaBorderBlend(float d, float bw) {
+    \\    return smoothstep(-bw - 0.95, -bw + 0.95, d);
+    \\}
+    \\
+    \\// Output linear RGB directly when backed by a hardware sRGB framebuffer
+    \\// (EGL_GL_COLORSPACE_SRGB_KHR) so GPU alpha blending runs in linear light;
+    \\// otherwise encode sRGB manually for legacy UNORM framebuffers.
+    \\vec3 encodeOutput(vec3 lin) {
+    \\    return (u_srgb_fb > 0.5) ? clamp(lin, 0.0, 1.0) : linearToSrgb(lin);
+    \\}
+    \\
     \\float safeSmoothstep(float edge0, float edge1, float x) {
     \\    if (edge1 <= edge0) {
     \\        return x >= edge1 ? 1.0 : 0.0;
@@ -215,10 +234,10 @@ const fs_source: [*:0]const u8 =
     \\    float round_alpha = 1.0;
     \\    if (u_round_clip.w > 0.5) {
     \\        float d_round = length(v_frag_px - u_round_clip.xy) - u_round_clip.z;
-    \\        if (d_round > 0.5) {
+    \\        if (d_round > 0.95) {
     \\            discard;
     \\        }
-    \\        round_alpha = 1.0 - safeSmoothstep(-0.5, 0.5, d_round);
+    \\        round_alpha = aaCoverage(d_round);
     \\    }
     \\    float mode = v_params.w;
     \\    if (mode >= 0.5 && mode < 1.5) {
@@ -235,11 +254,10 @@ const fs_source: [*:0]const u8 =
     \\                           -sg * v_local_px.x + cg * v_local_px.y);
     \\            float dx = abs(p_g.x) - v_half_size.x;
     \\            float dy = abs(p_g.y) - v_half_size.y;
-    \\            if (dx > 0.5 || dy > 0.5) {
+    \\            if (dx > 0.625 || dy > 0.625) {
     \\                discard;
     \\            }
-    \\            float edge_cov = (1.0 - safeSmoothstep(-0.5, 0.5, dx)) *
-    \\                             (1.0 - safeSmoothstep(-0.5, 0.5, dy));
+    \\            float edge_cov = clamp(0.5 - dx * 0.8, 0.0, 1.0) * clamp(0.5 - dy * 0.8, 0.0, 1.0);
     \\            vec2 uv_t = clamp(p_g / (v_half_size * 2.0) + 0.5, 0.0, 1.0);
     \\            vec2 glyph_uv = mix(v_uv_rect.xy, v_uv_rect.zw, uv_t);
     \\            cov = texture(u_atlas, glyph_uv).r * edge_cov;
@@ -248,7 +266,7 @@ const fs_source: [*:0]const u8 =
     \\        if (out_a < 0.0001) {
     \\            discard;
     \\        }
-    \\        frag_color = vec4(v_color.rgb, out_a);
+    \\        frag_color = vec4((u_srgb_fb > 0.5) ? v_color_lin.rgb : v_color.rgb, out_a);
     \\        return;
     \\    }
     \\
@@ -260,21 +278,21 @@ const fs_source: [*:0]const u8 =
     \\        float d = sdRoundedBox(v_local_px, v_half_size, radius);
     \\
     \\        // Fast path for opaque solid interior pixels: 0 pow() calls!
-    \\        if (d < -bw - 0.5 && v_color.a >= 0.9999) {
+    \\        if (d < -bw - 0.95 && v_color.a >= 0.9999) {
     \\            if (round_alpha < 0.0001) {
     \\                discard;
     \\            }
-    \\            frag_color = vec4(v_color.rgb, round_alpha);
+    \\            frag_color = vec4((u_srgb_fb > 0.5) ? v_color_lin.rgb : v_color.rgb, round_alpha);
     \\            return;
     \\        }
     \\
-    \\        float body_cov = 1.0 - safeSmoothstep(-0.5, 0.5, d);
+    \\        float body_cov = aaCoverage(d);
     \\        vec4 fill_pm = vec4(v_color_lin.rgb * v_color_lin.a, v_color_lin.a);
     \\        vec4 border_pm = vec4(v_border_lin.rgb * v_border_lin.a, v_border_lin.a);
     \\
     \\        vec4 body_pm = fill_pm;
     \\        if (bw > 0.05) {
-    \\            float border_t = safeSmoothstep(-bw - 0.5, -bw + 0.5, d);
+    \\            float border_t = aaBorderBlend(d, bw);
     \\            body_pm = mix(fill_pm, border_pm, border_t);
     \\        }
     \\        vec4 fg_pm = body_pm * body_cov;
@@ -293,7 +311,7 @@ const fs_source: [*:0]const u8 =
     \\        if (out_pm.a < 0.0001 || final_a < 0.0001) {
     \\            discard;
     \\        }
-    \\        frag_color = vec4(linearToSrgb(out_pm.rgb / out_pm.a), final_a);
+    \\        frag_color = vec4(encodeOutput(out_pm.rgb / out_pm.a), final_a);
     \\        return;
     \\    }
     \\
@@ -321,7 +339,7 @@ const fs_source: [*:0]const u8 =
     \\                : length(p_a - r_arc * sc);
     \\            d_arc = dist_center - half_t;
     \\        }
-    \\        float body_cov = 1.0 - safeSmoothstep(-0.5, 0.5, d_arc);
+    \\        float body_cov = aaCoverage(d_arc);
     \\        vec4 fill_pm = vec4(v_color_lin.rgb * v_color_lin.a, v_color_lin.a);
     \\        vec4 fg_pm = fill_pm * body_cov;
     \\        float blur = v_params.z;
@@ -336,7 +354,7 @@ const fs_source: [*:0]const u8 =
     \\        if (out_pm.a < 0.0001 || final_a < 0.0001) {
     \\            discard;
     \\        }
-    \\        frag_color = vec4(linearToSrgb(out_pm.rgb / out_pm.a), final_a);
+    \\        frag_color = vec4(encodeOutput(out_pm.rgb / out_pm.a), final_a);
     \\        return;
     \\    }
     \\
@@ -345,7 +363,7 @@ const fs_source: [*:0]const u8 =
     \\        float bw = v_params.y;
     \\        float blur = v_params.z;
     \\        float d = sdRoundedBox(v_local_px, v_half_size, radius);
-    \\        float body_cov = 1.0 - safeSmoothstep(-0.5, 0.5, d);
+    \\        float body_cov = aaCoverage(d);
     \\
     \\        float grad_t = clamp((v_local_px.y + v_half_size.y) / max(v_half_size.y * 2.0, 0.0001), 0.0, 1.0);
     \\        vec4 grad_lin = mix(v_color_lin, v_aux_lin, grad_t);
@@ -366,7 +384,7 @@ const fs_source: [*:0]const u8 =
     \\        vec4 border_pm = vec4(v_border_lin.rgb * v_border_lin.a, v_border_lin.a);
     \\        vec4 body_pm = fill_pm;
     \\        if (bw > 0.05) {
-    \\            float border_t = safeSmoothstep(-bw - 0.5, -bw + 0.5, d);
+    \\            float border_t = aaBorderBlend(d, bw);
     \\            body_pm = mix(fill_pm, border_pm, border_t);
     \\        }
     \\        vec4 fg_pm = body_pm * body_cov;
@@ -382,7 +400,7 @@ const fs_source: [*:0]const u8 =
     \\        if (out_pm.a < 0.0001 || final_a < 0.0001) {
     \\            discard;
     \\        }
-    \\        frag_color = vec4(linearToSrgb(out_pm.rgb / out_pm.a), final_a);
+    \\        frag_color = vec4(encodeOutput(out_pm.rgb / out_pm.a), final_a);
     \\        return;
     \\    }
     \\
@@ -395,13 +413,13 @@ const fs_source: [*:0]const u8 =
     \\    vec2 p_c = vec2(cc * v_local_px.x + sc * v_local_px.y,
     \\                   -sc * v_local_px.x + cc * v_local_px.y);
     \\    float d = sdRoundedBox(p_c, v_half_size, radius);
-    \\    float body_cov = 1.0 - safeSmoothstep(-0.5, 0.5, d);
+    \\    float body_cov = aaCoverage(d);
     \\
     \\    vec4 fill_pm = vec4(v_color_lin.rgb * v_color_lin.a, v_color_lin.a);
     \\    vec4 border_pm = vec4(v_border_lin.rgb * v_border_lin.a, v_border_lin.a);
     \\    vec4 body_pm = fill_pm;
     \\    if (bw > 0.05) {
-    \\        float border_t = safeSmoothstep(-bw - 0.5, -bw + 0.5, d);
+    \\        float border_t = aaBorderBlend(d, bw);
     \\        body_pm = mix(fill_pm, border_pm, border_t);
     \\    }
     \\    vec4 fg_pm = body_pm * body_cov;
@@ -417,9 +435,15 @@ const fs_source: [*:0]const u8 =
     \\    if (out_pm.a < 0.0001 || final_a < 0.0001) {
     \\        discard;
     \\    }
-    \\    frag_color = vec4(linearToSrgb(out_pm.rgb / out_pm.a), final_a);
+    \\    frag_color = vec4(encodeOutput(out_pm.rgb / out_pm.a), final_a);
     \\}
 ;
+
+/// Converts a single sRGB channel in [0, 1] to linear light (IEC 61966-2-1),
+/// clamping non-finite or out-of-range values to [0, 1].
+pub fn srgbToLinearChannel(c: f32) f32 {
+    return core.srgbToLinearColor(.{ c, 0.0, 0.0, 1.0 })[0];
+}
 
 pub const Renderer = struct {
     initialized: bool = false,
@@ -427,6 +451,14 @@ pub const Renderer = struct {
     atlas_w: u32 = DEFAULT_ATLAS_SIZE,
     atlas_h: u32 = DEFAULT_ATLAS_SIZE,
     u_round_clip: [4]f32 = .{ 0.0, 0.0, 0.0, 0.0 },
+    srgb_fb: bool = false,
+
+    /// Enables or disables hardware sRGB framebuffer output mode.
+    /// When enabled, the fragment shader outputs linear RGB and clear colors
+    /// are converted to linear so GPU blending occurs in linear light.
+    pub fn setSrgbFramebuffer(self: *Renderer, enabled: bool) void {
+        self.srgb_fb = enabled;
+    }
 
     pub fn setRoundClip(self: *Renderer, cx: f32, cy: f32, radius: f32) void {
         if (!std.math.isFinite(cx) or !std.math.isFinite(cy) or !std.math.isFinite(radius) or radius <= 0.0) {
@@ -508,10 +540,13 @@ pub const Renderer = struct {
 
         const quad_count: usize = @min(quads.len, MAX_QUADS);
         const round_clip_active = self.u_round_clip[3] > 0.5;
+        const base_r: f32 = if (round_clip_active) 0.0 else core.Nord.polar_night_0[0];
+        const base_g: f32 = if (round_clip_active) 0.0 else core.Nord.polar_night_0[1];
+        const base_b: f32 = if (round_clip_active) 0.0 else core.Nord.polar_night_0[2];
         const clear_rgba = [4]f32{
-            if (round_clip_active) 0.0 else core.Nord.polar_night_0[0],
-            if (round_clip_active) 0.0 else core.Nord.polar_night_0[1],
-            if (round_clip_active) 0.0 else core.Nord.polar_night_0[2],
+            if (self.srgb_fb) srgbToLinearChannel(base_r) else base_r,
+            if (self.srgb_fb) srgbToLinearChannel(base_g) else base_g,
+            if (self.srgb_fb) srgbToLinearChannel(base_b) else base_b,
             1.0,
         };
         huey_sg_render(
@@ -523,6 +558,7 @@ pub const Renderer = struct {
             @sizeOf(core.QuadInstance),
             &clear_rgba,
             &self.u_round_clip,
+            if (self.srgb_fb) 1.0 else 0.0,
         );
     }
 };

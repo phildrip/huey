@@ -34,6 +34,7 @@ typedef struct HueyVsParams {
 
 typedef struct HueyFsParams {
     float u_round_clip[4];
+    float u_srgb_fb;
 } HueyFsParams;
 
 static void huey_log_err(const char *msg) {
@@ -171,6 +172,11 @@ int huey_sg_init(
         .type = SG_UNIFORMTYPE_FLOAT4,
         .array_count = 1,
         .glsl_name = "u_round_clip",
+    };
+    shd_desc.uniform_blocks[1].glsl_uniforms[1] = (sg_glsl_shader_uniform){
+        .type = SG_UNIFORMTYPE_FLOAT,
+        .array_count = 1,
+        .glsl_name = "u_srgb_fb",
     };
     shd_desc.views[0].texture = (sg_shader_texture_view){
         .stage = SG_SHADERSTAGE_FRAGMENT,
@@ -327,7 +333,8 @@ void huey_sg_render(
     size_t quad_count,
     size_t quad_stride,
     const float *clear_rgba,
-    const float *round_clip
+    const float *round_clip,
+    float srgb_fb
 ) {
     sg_buffer vbuf = { .id = h->vbuf };
     sg_buffer ibuf = { .id = h->ibuf };
@@ -379,6 +386,7 @@ void huey_sg_render(
 
         HueyFsParams fs_params = {
             .u_round_clip = { round_clip[0], round_clip[1], round_clip[2], round_clip[3] },
+            .u_srgb_fb = srgb_fb,
         };
         sg_apply_uniforms(1, &(sg_range){ .ptr = &fs_params, .size = sizeof(HueyFsParams) });
 

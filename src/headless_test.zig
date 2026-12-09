@@ -2,6 +2,7 @@ const std = @import("std");
 const core = @import("core.zig");
 const events = @import("events.zig");
 const headless = @import("headless.zig");
+const renderer = @import("renderer.zig");
 
 test "HeadlessSession act -> step -> inspect drives demo scene across multi-DPI matrix" {
     var session = try headless.HeadlessSession.init(std.testing.allocator, 768.0, 976.0, 2.0);
@@ -704,4 +705,53 @@ test "Headless rasterizer: QUAD_MODE_CAPSULE rotated 45 deg and 90 deg renders w
     defer std.testing.allocator.free(img_rc_cap);
     try std.testing.expect(img_rc_cap[(50 * w + 50) * 4 + 0] > 200);
     try std.testing.expectEqual(@as(u8, 0), img_rc_cap[(50 * w + 90) * 4 + 0]);
+}
+
+test "SDF C1-smooth coverage AA ramp (+/-0.95px) and circle edge coverage at d ~= 0.55px" {
+    try std.testing.expectApproxEqAbs(@as(f32, 0.50), headless.aaCoverage(0.0), 1e-5);
+    try std.testing.expect(headless.aaCoverage(0.25) > 0.25 and headless.aaCoverage(0.25) < 0.35);
+    try std.testing.expect(headless.aaCoverage(-0.25) > 0.65 and headless.aaCoverage(-0.25) < 0.75);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.0), headless.aaCoverage(0.95), 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 1.0), headless.aaCoverage(-0.95), 1e-5);
+    try std.testing.expectEqual(@as(f32, 0.0), headless.aaCoverage(1.5));
+    try std.testing.expectEqual(@as(f32, 1.0), headless.aaCoverage(-1.5));
+
+    // Circle centered at (50, 50) with radius 19.95:
+    // pixel (70, 50) center is (70.5, 50.5) => dist = hypot(20.5, 0.5) ~= 20.5061 => d ~= +0.5561px.
+    // Under old smoothstep(-0.5, 0.5, d), coverage was 0; under +/-0.625px linear ramp it is ~0.055 (> 0).
+    const black = core.Color{ 0.0, 0.0, 0.0, 1.0 };
+    const no_round_clip = [4]f32{ 0.0, 0.0, 0.0, 0.0 };
+    const w: usize = 100;
+    const h: usize = 100;
+    const q_circle = [_]core.QuadInstance{.{
+        .pos_size = .{ 30.05, 30.05, 39.9, 39.9 },
+        .uv_rect = .{ 0.0, 0.0, 0.0, 0.0 },
+        .color = .{ 1.0, 1.0, 1.0, 1.0 },
+        .border_color = core.Nord.transparent,
+        .params = .{ 19.95, 0.0, 0.0, core.QUAD_MODE_RECT },
+    }};
+    const img = try headless.renderQuadsToRgba(std.testing.allocator, w, h, &q_circle, black, no_round_clip, null);
+    defer std.testing.allocator.free(img);
+
+    const edge_px = img[(50 * w + 70) * 4 + 0];
+    try std.testing.expect(edge_px > 20 and edge_px < 120);
+    // 1px further out (d ~= 1.556px) must remain black
+    try std.testing.expectEqual(@as(u8, 0), img[(50 * w + 71) * 4 + 0]);
+}
+
+test "Renderer.setSrgbFramebuffer state and srgbToLinearChannel conversion" {
+    var rend: renderer.Renderer = .{};
+    try std.testing.expect(!rend.srgb_fb);
+    rend.setSrgbFramebuffer(true);
+    try std.testing.expect(rend.srgb_fb);
+    rend.setSrgbFramebuffer(false);
+    try std.testing.expect(!rend.srgb_fb);
+
+    try std.testing.expectEqual(@as(f32, 0.0), renderer.srgbToLinearChannel(0.0));
+    try std.testing.expectEqual(@as(f32, 1.0), renderer.srgbToLinearChannel(1.0));
+    try std.testing.expectApproxEqAbs(@as(f32, 0.04045 / 12.92), renderer.srgbToLinearChannel(0.04045), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.21404114), renderer.srgbToLinearChannel(0.5), 1e-5);
+    try std.testing.expectEqual(@as(f32, 0.0), renderer.srgbToLinearChannel(-0.5));
+    try std.testing.expectEqual(@as(f32, 1.0), renderer.srgbToLinearChannel(1.5));
+    try std.testing.expectEqual(@as(f32, 0.0), renderer.srgbToLinearChannel(std.math.nan(f32)));
 }

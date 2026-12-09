@@ -803,6 +803,15 @@ fn setPixelRgba(buf: []u8, phys_w: usize, px: usize, py: usize, r: u8, g: u8, b:
     buf[off + 3] = a;
 }
 
+/// C1-smooth +/-0.95px coverage ramp for SDF antialiasing (matches `aaCoverage` in `renderer.zig`).
+pub fn aaCoverage(d: f32) f32 {
+    return 1.0 - smoothstep(-0.95, 0.95, d);
+}
+
+fn aaBorderBlend(d: f32, bw: f32) f32 {
+    return smoothstep(-bw - 0.95, -bw + 0.95, d);
+}
+
 fn smoothstep(edge0: f32, edge1: f32, x: f32) f32 {
     if (edge1 <= edge0) return if (x >= edge1) 1.0 else 0.0;
     const t = std.math.clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
@@ -986,8 +995,8 @@ fn rasterizeQuadInternal(
                 var round_alpha: f32 = 1.0;
                 if (use_round_clip) {
                     const d_round = std.math.hypot(px_center - round_clip[0], py_center - round_clip[1]) - round_clip[2];
-                    if (d_round > 0.5) continue;
-                    round_alpha = 1.0 - smoothstep(-0.5, 0.5, d_round);
+                    if (d_round > 0.95) continue;
+                    round_alpha = aaCoverage(d_round);
                 }
 
                 const local_x = px_center - cx;
@@ -1004,9 +1013,9 @@ fn rasterizeQuadInternal(
                     const pgy = -sg * local_x + cg * local_y;
                     const dx = @abs(pgx) - half_w;
                     const dy = @abs(pgy) - half_h;
-                    if (dx > 0.5 or dy > 0.5) continue;
-                    const edge_cov = (1.0 - smoothstep(-0.5, 0.5, dx)) *
-                        (1.0 - smoothstep(-0.5, 0.5, dy));
+                    if (dx > 0.625 or dy > 0.625) continue;
+                    const edge_cov = std.math.clamp(0.5 - dx * 0.8, 0.0, 1.0) *
+                        std.math.clamp(0.5 - dy * 0.8, 0.0, 1.0);
                     const ut = std.math.clamp(pgx * inv_w2 + 0.5, 0.0, 1.0);
                     const vt = std.math.clamp(pgy * inv_h2 + 0.5, 0.0, 1.0);
                     const u = q.uv_rect[0] + (q.uv_rect[2] - q.uv_rect[0]) * ut;
@@ -1074,8 +1083,8 @@ fn rasterizeQuadInternal(
                 var round_alpha: f32 = 1.0;
                 if (use_round_clip) {
                     const d_round = std.math.hypot(px_center - round_clip[0], py_center - round_clip[1]) - round_clip[2];
-                    if (d_round > 0.5) continue;
-                    round_alpha = 1.0 - smoothstep(-0.5, 0.5, d_round);
+                    if (d_round > 0.95) continue;
+                    round_alpha = aaCoverage(d_round);
                 }
 
                 const local_x = px_center - cx;
@@ -1091,7 +1100,7 @@ fn rasterizeQuadInternal(
                     break :blk dist_center - half_t;
                 };
 
-                const body_cov = 1.0 - smoothstep(-0.5, 0.5, d_arc);
+                const body_cov = aaCoverage(d_arc);
                 const fg_pm = [4]f32{
                     fill_pm[0] * body_cov,
                     fill_pm[1] * body_cov,
@@ -1160,13 +1169,13 @@ fn rasterizeQuadInternal(
                 var round_alpha: f32 = 1.0;
                 if (use_round_clip) {
                     const d_round = std.math.hypot(px_center - round_clip[0], py_center - round_clip[1]) - round_clip[2];
-                    if (d_round > 0.5) continue;
-                    round_alpha = 1.0 - smoothstep(-0.5, 0.5, d_round);
+                    if (d_round > 0.95) continue;
+                    round_alpha = aaCoverage(d_round);
                 }
 
                 const local_x = px_center - cx;
                 const d = sdRoundedBox(local_x, local_y, half_w, half_h, radius);
-                const body_cov = 1.0 - smoothstep(-0.5, 0.5, d);
+                const body_cov = aaCoverage(d);
 
                 var s_fill_pm = base_fill_pm;
                 if (top_spec > 1e-4 and col[3] > 1e-4) {
@@ -1185,7 +1194,7 @@ fn rasterizeQuadInternal(
 
                 var body_pm = s_fill_pm;
                 if (bw > 0.05) {
-                    const border_t = smoothstep(-bw - 0.5, -bw + 0.5, d);
+                    const border_t = aaBorderBlend(d, bw);
                     body_pm = mix4(s_fill_pm, border_pm, border_t);
                 }
                 const fg_pm = [4]f32{
@@ -1233,19 +1242,19 @@ fn rasterizeQuadInternal(
                 var round_alpha: f32 = 1.0;
                 if (use_round_clip) {
                     const d_round = std.math.hypot(px_center - round_clip[0], py_center - round_clip[1]) - round_clip[2];
-                    if (d_round > 0.5) continue;
-                    round_alpha = 1.0 - smoothstep(-0.5, 0.5, d_round);
+                    if (d_round > 0.95) continue;
+                    round_alpha = aaCoverage(d_round);
                 }
 
                 const local_x = px_center - cx;
                 const pcx = cc * local_x + sc * local_y;
                 const pcy = -sc * local_x + cc * local_y;
                 const d = sdRoundedBox(pcx, pcy, half_w, half_h, radius);
-                const body_cov = 1.0 - smoothstep(-0.5, 0.5, d);
+                const body_cov = aaCoverage(d);
 
                 var body_pm = fill_pm;
                 if (bw > 0.05) {
-                    const border_t = smoothstep(-bw - 0.5, -bw + 0.5, d);
+                    const border_t = aaBorderBlend(d, bw);
                     body_pm = mix4(fill_pm, border_pm, border_t);
                 }
                 const fg_pm = [4]f32{
@@ -1294,17 +1303,17 @@ fn rasterizeQuadInternal(
             var round_alpha: f32 = 1.0;
             if (use_round_clip) {
                 const d_round = std.math.hypot(px_center - round_clip[0], py_center - round_clip[1]) - round_clip[2];
-                if (d_round > 0.5) continue;
-                round_alpha = 1.0 - smoothstep(-0.5, 0.5, d_round);
+                if (d_round > 0.95) continue;
+                round_alpha = aaCoverage(d_round);
             }
 
             const local_x = px_center - cx;
             const d = sdRoundedBox(local_x, local_y, half_w, half_h, radius);
-            const body_cov = 1.0 - smoothstep(-0.5, 0.5, d);
+            const body_cov = aaCoverage(d);
 
             var body_pm = fill_pm;
             if (bw > 0.05) {
-                const border_t = smoothstep(-bw - 0.5, -bw + 0.5, d);
+                const border_t = aaBorderBlend(d, bw);
                 body_pm = mix4(fill_pm, border_pm, border_t);
             }
             const fg_pm = [4]f32{
