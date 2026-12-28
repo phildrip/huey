@@ -1,5 +1,5 @@
 const std = @import("std");
-const te = @import("text_edit.zig");
+const te = @import("text_edit.zest");
 
 test "TextEditor inserts UTF-8, moves by grapheme cluster (combining marks & emoji), and selects/deletes cleanly" {
     var ed = te.TextEditor.init(std.testing.allocator);
@@ -350,7 +350,7 @@ test "TextEditor insert OOM rollback at MAX_UNDO and self-aliasing replaceRange 
             try std.testing.expectEqual(@as(usize, te.MAX_UNDO - 1), ed.cursor);
             try std.testing.expectEqual(@as(usize, te.MAX_UNDO), ed.anchor);
             try std.testing.expectEqual(te.MAX_UNDO, ed.undo_stack.items.len);
-            try std.testing.expectEqualStrings(&expected_last_undo, ed.undo_stack.items[te.MAX_UNDO - 1].text);
+            try std.testing.expectEqualStrings(&expected_last_undo, ed.undo_stack.items[te.MAX_UNDO - 1].text.constSlice());
         }
     }
     try std.testing.expect(direct_succeeded);
@@ -366,7 +366,7 @@ test "TextEditor insert OOM rollback at MAX_UNDO and self-aliasing replaceRange 
     // Snapshot pre-alias state to compare against during OOM rollback
     const pre_alias_text = try std.testing.allocator.dupe(u8, ed.text());
     defer std.testing.allocator.free(pre_alias_text);
-    const pre_alias_last_undo = try std.testing.allocator.dupe(u8, ed.undo_stack.items[te.MAX_UNDO - 1].text);
+    const pre_alias_last_undo = try std.testing.allocator.dupe(u8, ed.undo_stack.items[te.MAX_UNDO - 1].text.constSlice());
     defer std.testing.allocator.free(pre_alias_last_undo);
 
     // 2. Self-aliasing insert(ed.text()) OOM across dupe, pushUndoUnbounded, and replaceRange
@@ -385,7 +385,7 @@ test "TextEditor insert OOM rollback at MAX_UNDO and self-aliasing replaceRange 
             try std.testing.expectEqual(after_direct_len, ed.cursor);
             try std.testing.expectEqual(after_direct_len, ed.anchor);
             try std.testing.expectEqual(te.MAX_UNDO, ed.undo_stack.items.len);
-            try std.testing.expectEqualStrings(pre_alias_last_undo, ed.undo_stack.items[te.MAX_UNDO - 1].text);
+            try std.testing.expectEqualStrings(pre_alias_last_undo, ed.undo_stack.items[te.MAX_UNDO - 1].text.constSlice());
         }
     }
     try std.testing.expect(alias_succeeded);

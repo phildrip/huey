@@ -1,3 +1,4 @@
+//! Audited `.zig` platform substrate: Android NDK / NativeActivity / JNI C-ABI bridge (`extern` / raw pointers).
 const std = @import("std");
 const builtin = @import("builtin");
 

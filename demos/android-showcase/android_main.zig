@@ -342,7 +342,9 @@ fn initAndroidGlyphAtlas(allocator: std.mem.Allocator, atlas_size: u32, scale_fa
 fn dumpSemanticTreeToLogcat(arena: *const core.LayoutArena) void {
     var buf: [4096]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buf);
-    arena.dumpSemanticTree(&writer) catch {};
+    arena.dumpSemanticTree(&writer) catch {
+        // Truncate diagnostic logcat dump if the semantic tree exceeds the 4 KiB stack buffer.
+    };
     const text = writer.buffered();
     var it = std.mem.splitScalar(u8, text, '\n');
     while (it.next()) |line| {

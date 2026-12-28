@@ -1,6 +1,6 @@
 const std = @import("std");
-const hc = @import("hold_confirm.zig");
-const core = @import("core.zig");
+const hc = @import("hold_confirm.zest");
+const core = @import("core_types.zest");
 
 test "HoldToConfirm: does not fire on early release and rewinds cleanly to 0% idle" {
     var ctrl = hc.HoldToConfirm.init(1.5);

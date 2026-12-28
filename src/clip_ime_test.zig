@@ -1,6 +1,6 @@
 const std = @import("std");
 const core = @import("core.zig");
-const ime = @import("ime.zig");
+const ime = @import("ime.zest");
 const headless = @import("headless.zig");
 
 test "QuadInstance is 96-byte ABI aligned with per-instance clip_rect" {
@@ -277,14 +277,14 @@ test "ImeState handles UTF-8 clamping, empty preedit, and caretRect" {
     const input = try arena.addChild(root, .{ .kind = .card, .height = 40.0 });
     arena.layout(200.0, 200.0);
 
-    try std.testing.expect(state.caretRect(&arena) == null);
+    try std.testing.expect(arena.caretRectForIme(&state) == null);
     state.focusNode(input);
-    const caret = state.caretRect(&arena).?;
+    const caret = arena.caretRectForIme(&state).?;
     try std.testing.expect(caret.x >= 10.0 and caret.y >= 10.0);
     try std.testing.expect(caret.w > 0.0 and caret.h > 0.0);
 
     arena.reset();
-    try std.testing.expect(state.caretRect(&arena) == null);
+    try std.testing.expect(arena.caretRectForIme(&state) == null);
 }
 
 test "ImeState regression: strict UTF-8 prefix, reversed cursor range, commit empty preserves pending, and caretRect guards" {
@@ -332,12 +332,12 @@ test "ImeState regression: strict UTF-8 prefix, reversed cursor range, commit em
     arena.layout(200.0, 200.0);
 
     state.focusNode(input);
-    try std.testing.expect(state.caretRect(&arena) != null);
+    try std.testing.expect(arena.caretRectForIme(&state) != null);
 
     // Scrolled completely above scroller (y = 10 - 100 = -90..-50) -> null
     arena.setScroll(scroller, 0.0, 100.0);
     arena.layout(200.0, 200.0);
-    try std.testing.expect(state.caretRect(&arena) == null);
+    try std.testing.expect(arena.caretRectForIme(&state) == null);
 
     // Disabled node -> null even when visible
     var arena2 = core.LayoutArena.init(std.testing.allocator);
@@ -346,7 +346,7 @@ test "ImeState regression: strict UTF-8 prefix, reversed cursor range, commit em
     const disabled_input = try arena2.addChild(r2, .{ .kind = .card, .height = 40.0, .disabled = true });
     arena2.layout(200.0, 200.0);
     state.focusNode(disabled_input);
-    try std.testing.expect(state.caretRect(&arena2) == null);
+    try std.testing.expect(arena2.caretRectForIme(&state) == null);
 }
 
 test "ImeState: ImeFocus tagged union enforces unfocused/focused/composing invariants" {
@@ -445,4 +445,43 @@ test "layoutChildren clamps extreme scroll offsets without Inf or NaN" {
     arena.layout(200.0, 200.0);
     const cr = arena.getRect(child).?;
     try std.testing.expect(std.math.isFinite(cr.x) and std.math.isFinite(cr.y));
+}
+
+test "caretRectForIme enforces ancestor clip_children chains deeper than 64 without double-padding" {
+    var arena = core.LayoutArena.init(std.testing.allocator);
+    defer arena.deinit();
+
+    // Outermost clipper (at depth > 64 from input) clips to [0..200, 0..60] and scrolls children up.
+    const root = try arena.addNode(.{
+        .kind = .vstack,
+        .height = 60.0,
+        .clip_children = true,
+        .scroll_y = 0.0,
+    });
+    var parent = root;
+    for (0..70) |_| {
+        parent = try arena.addChild(parent, .{
+            .kind = .vstack,
+            .height = 60.0,
+            .clip_children = true,
+        });
+    }
+    const input = try arena.addChild(parent, .{
+        .kind = .card,
+        .height = 40.0,
+    });
+
+    arena.layout(200.0, 200.0);
+    var state = ime.ImeState.init();
+    state.focusNode(input);
+
+    // When all 71 clip_children ancestors contain the input, caret matches direct caretRectFromBounds.
+    const expected = state.caretRectFromBounds(arena.getRect(input).?, &.{}).?;
+    const actual = arena.caretRectForIme(&state).?;
+    try std.testing.expectEqual(expected, actual);
+
+    // Scroll only the outermost ancestor (depth 71 > 64) so the input is completely above it -> must return null.
+    arena.setScroll(root, 0.0, 100.0);
+    arena.layout(200.0, 200.0);
+    try std.testing.expect(arena.caretRectForIme(&state) == null);
 }

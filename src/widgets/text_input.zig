@@ -1,14 +1,22 @@
 const std = @import("std");
-const core = @import("../core.zig");
-const tokens = @import("../tokens.zig");
-const text_edit = @import("../text_edit.zig");
-const ime_mod = @import("../ime.zig");
+const core = @import("../core_types.zest");
+const tokens = @import("../tokens_core.zest");
+const text_edit = @import("../text_edit.zest");
+const ime_mod = @import("../ime.zest");
 
 /// Caret blink half-period in seconds.
 pub const BLINK_PERIOD_S: f32 = 0.53;
 
 /// Maximum number of digits supported by `InputOtp`.
 pub const MAX_OTP: usize = 12;
+
+/// Pure value options stored inside `TextInput` / `TextArea` (no borrowed slices).
+pub const TextInputOptions = struct {
+    max_len: usize = 256,
+    uppercase: bool = false,
+    password: bool = false,
+    error_state: bool = false,
+};
 
 /// Shared configuration for `TextInput` and `TextArea`.
 pub const TextInputConfig = struct {
@@ -17,6 +25,15 @@ pub const TextInputConfig = struct {
     uppercase: bool = false,
     password: bool = false,
     error_state: bool = false,
+
+    pub fn toOptions(self: TextInputConfig) TextInputOptions {
+        return .{
+            .max_len = self.max_len,
+            .uppercase = self.uppercase,
+            .password = self.password,
+            .error_state = self.error_state,
+        };
+    }
 };
 
 /// Form field metadata describing label, helper text, error message, and required status.
@@ -57,7 +74,7 @@ fn countUtf8Codepoints(s: []const u8) usize {
     return count;
 }
 
-fn insertWithConfig(editor: *text_edit.TextEditor, cfg: TextInputConfig, s: []const u8, single_line: bool) !void {
+fn insertWithConfig(editor: *text_edit.TextEditor, cfg: TextInputOptions, s: []const u8, single_line: bool) !void {
     if (!std.unicode.utf8ValidateSlice(s)) return error.InvalidUtf8;
 
     const range = editor.selectionRange();
@@ -80,12 +97,13 @@ fn insertWithConfig(editor: *text_edit.TextEditor, cfg: TextInputConfig, s: []co
 
     const max_out = @min(avail_bytes, s.len);
     var stack_buf: [512]u8 = @splat(0);
-    const heap_buf: ?[]u8 = if (max_out > stack_buf.len)
-        try editor.allocator.alloc(u8, max_out)
+    var heap_buf: std.zest.OwnedSlice(u8) = if (max_out > stack_buf.len)
+        try std.zest.OwnedSlice(u8).init(editor.allocator, max_out)
     else
-        null;
-    defer if (heap_buf) |hb| editor.allocator.free(hb);
-    const out_buf: []u8 = if (heap_buf) |hb| hb else stack_buf[0..max_out];
+        .empty;
+    defer heap_buf.deinit(editor.allocator);
+    if (heap_buf.len() > 0) @memset(heap_buf.slice(), 0);
+    const out_buf: []u8 = if (heap_buf.len() > 0) heap_buf.slice() else stack_buf[0..max_out];
 
     var out_len: usize = 0;
     var i: usize = 0;
@@ -231,22 +249,27 @@ fn emitInputContainer(
 pub const TextInput = struct {
     editor: text_edit.TextEditor,
     ime: ime_mod.ImeState = ime_mod.ImeState.init(),
-    cfg: TextInputConfig = .{},
+    cfg: TextInputOptions = .{},
+    placeholder: std.zest.OwnedSlice(u8) = .empty,
     focused: bool = false,
     blink_accum_s: f32 = 0.0,
     caret_on: bool = true,
     scroll_x: f32 = 0.0,
 
     pub fn init(allocator: std.mem.Allocator, cfg: TextInputConfig) !TextInput {
+        const placeholder = try std.zest.OwnedSlice(u8).dupe(allocator, cfg.placeholder);
         return .{
             .editor = text_edit.TextEditor.init(allocator),
             .ime = ime_mod.ImeState.init(),
-            .cfg = cfg,
+            .cfg = cfg.toOptions(),
+            .placeholder = placeholder,
         };
     }
 
     pub fn deinit(self: *TextInput) void {
         const alloc = self.editor.allocator;
+        self.placeholder.deinit(alloc);
+        self.placeholder = .empty;
         self.editor.deinit();
         self.editor = text_edit.TextEditor.init(alloc);
     }
@@ -265,13 +288,17 @@ pub const TextInput = struct {
     }
 
     pub fn backspace(self: *TextInput) void {
-        self.editor.backspace() catch {};
+        self.editor.backspace() catch {
+            // Best-effort edit: ignore OOM on undo-stack allocation; caret blink still resets.
+        };
         self.blink_accum_s = 0.0;
         self.caret_on = true;
     }
 
     pub fn deleteForward(self: *TextInput) void {
-        self.editor.deleteForward() catch {};
+        self.editor.deleteForward() catch {
+            // Best-effort edit: ignore OOM on undo-stack allocation; caret blink still resets.
+        };
         self.blink_accum_s = 0.0;
         self.caret_on = true;
     }
@@ -410,22 +437,27 @@ pub const TextInput = struct {
 pub const TextArea = struct {
     editor: text_edit.TextEditor,
     ime: ime_mod.ImeState = ime_mod.ImeState.init(),
-    cfg: TextInputConfig = .{},
+    cfg: TextInputOptions = .{},
+    placeholder: std.zest.OwnedSlice(u8) = .empty,
     focused: bool = false,
     blink_accum_s: f32 = 0.0,
     caret_on: bool = true,
     scroll_y: f32 = 0.0,
 
     pub fn init(allocator: std.mem.Allocator, cfg: TextInputConfig) !TextArea {
+        const placeholder = try std.zest.OwnedSlice(u8).dupe(allocator, cfg.placeholder);
         return .{
             .editor = text_edit.TextEditor.init(allocator),
             .ime = ime_mod.ImeState.init(),
-            .cfg = cfg,
+            .cfg = cfg.toOptions(),
+            .placeholder = placeholder,
         };
     }
 
     pub fn deinit(self: *TextArea) void {
         const alloc = self.editor.allocator;
+        self.placeholder.deinit(alloc);
+        self.placeholder = .empty;
         self.editor.deinit();
         self.editor = text_edit.TextEditor.init(alloc);
     }
@@ -444,13 +476,17 @@ pub const TextArea = struct {
     }
 
     pub fn backspace(self: *TextArea) void {
-        self.editor.backspace() catch {};
+        self.editor.backspace() catch {
+            // Best-effort edit: ignore OOM on undo-stack allocation; caret blink still resets.
+        };
         self.blink_accum_s = 0.0;
         self.caret_on = true;
     }
 
     pub fn deleteForward(self: *TextArea) void {
-        self.editor.deleteForward() catch {};
+        self.editor.deleteForward() catch {
+            // Best-effort edit: ignore OOM on undo-stack allocation; caret blink still resets.
+        };
         self.blink_accum_s = 0.0;
         self.caret_on = true;
     }

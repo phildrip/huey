@@ -2,7 +2,7 @@ const std = @import("std");
 const controls = @import("widgets/controls.zig");
 const core = @import("core.zig");
 const tokens = @import("tokens.zig");
-const anim = @import("animation.zig");
+const anim = @import("animation.zest");
 
 test "Button: variants resolve contrasting colors and spring shape-morphs on press" {
     const tbl = tokens.TokenTable.nordDefault();

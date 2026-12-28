@@ -60,7 +60,7 @@ pub const Ucred = extern struct {
 };
 
 fn negErrno(e: linux.E) usize {
-    return @bitCast(-@as(isize, @intFromEnum(e)));
+    return @bitCast(-@as(isize, @backingInt(e)));
 }
 
 pub fn writeSlice(fd: i32, bytes: []const u8) usize {

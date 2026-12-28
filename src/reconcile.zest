@@ -64,8 +64,10 @@ pub const WidgetStateStore = struct {
     }
 
     pub fn deinit(self: *WidgetStateStore) void {
-        self.map.deinit(self.allocator);
-        self.* = undefined;
+        var old_map = std.zest.replace(&self.map, .empty);
+        old_map.deinit(self.allocator);
+        self.epoch = 0;
+        self.in_frame = false;
     }
 
     /// Pre-allocates backing storage for at least `cap` widget entries so

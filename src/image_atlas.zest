@@ -192,8 +192,8 @@ pub const ImageAtlas = struct {
     allocator: std.mem.Allocator,
     width: u32,
     height: u32,
-    pixels: []u8,
-    entries: std.AutoHashMap(IconKey, Entry),
+    pixels: std.zest.OwnedSlice(u8),
+    entries: std.AutoArrayHashMapUnmanaged(IconKey, Entry) = .empty,
     shelves: std.ArrayListUnmanaged(Shelf) = .empty,
     next_shelf_y: u32 = 1,
     access_seq: u64 = 0,
@@ -216,27 +216,31 @@ pub const ImageAtlas = struct {
             return error.InvalidAtlasParams;
         }
 
-        const pixels = try allocator.alloc(u8, total_bytes);
-        @memset(pixels, 0);
+        var pixels = try std.zest.OwnedSlice(u8).init(allocator, total_bytes);
+        @memset(pixels.slice(), 0);
 
         return .{
             .allocator = allocator,
             .width = width,
             .height = height,
             .pixels = pixels,
-            .entries = std.AutoHashMap(IconKey, Entry).init(allocator),
+            .entries = .empty,
         };
     }
 
     pub fn deinit(self: *ImageAtlas) void {
-        self.shelves.deinit(self.allocator);
-        self.entries.deinit();
-        self.allocator.free(self.pixels);
-        self.* = undefined;
+        var old_shelves = std.zest.replace(&self.shelves, .empty);
+        old_shelves.deinit(self.allocator);
+        var old_entries = std.zest.replace(&self.entries, .empty);
+        old_entries.deinit(self.allocator);
+        var old_pixels = std.zest.replace(&self.pixels, .empty);
+        old_pixels.deinit(self.allocator);
+        self.width = 0;
+        self.height = 0;
     }
 
     pub fn memoryBytes(self: *const ImageAtlas) usize {
-        return self.pixels.len;
+        return self.pixels.len();
     }
 
     pub fn cachedCount(self: *const ImageAtlas) usize {
@@ -253,12 +257,17 @@ pub const ImageAtlas = struct {
     }
 
     pub fn getUv(self: *ImageAtlas, key: IconKey, frame_idx: u64) ?[4]f32 {
+        const next_seq = self.access_seq +% 1;
+        var found_uv: ?[4]f32 = null;
         if (self.entries.getPtr(key)) |entry| {
             entry.last_used_frame = frame_idx;
-            entry.last_used_seq = self.nextSeq();
-            return .{ entry.u0, entry.v0, entry.u1, entry.v1 };
+            entry.last_used_seq = next_seq;
+            found_uv = .{ entry.u0, entry.v0, entry.u1, entry.v1 };
         }
-        return null;
+        if (found_uv != null) {
+            self.access_seq = next_seq;
+        }
+        return found_uv;
     }
 
     fn evictHalfAndRepack(
@@ -270,43 +279,41 @@ pub const ImageAtlas = struct {
         const raw_total = self.entries.count();
         if (raw_total == 0) return;
 
-        const candidates = try self.allocator.alloc(EvictCandidate, raw_total);
-        defer self.allocator.free(candidates);
+        var candidates = try std.ArrayList(EvictCandidate).initCapacity(self.allocator, raw_total);
+        defer candidates.deinit(self.allocator);
 
         var protected_count: usize = 0;
-        var idx: usize = 0;
-        var it = self.entries.iterator();
-        while (it.next()) |kv| {
+        const n_entries = self.entries.count();
+        for (0..n_entries) |i| {
+            const k = self.entries.keys()[i];
             if (skip_key) |sk| {
-                if (std.meta.eql(kv.key_ptr.*, sk)) continue;
+                if (std.meta.eql(k, sk)) continue;
             }
-            if (kv.value_ptr.last_used_frame >= protect_frame) {
+            const v = self.entries.values()[i];
+            if (v.last_used_frame >= protect_frame) {
                 protected_count += 1;
             }
-            candidates[idx] = .{
-                .key = kv.key_ptr.*,
-                .entry = kv.value_ptr.*,
-            };
-            idx += 1;
+            candidates.appendAssumeCapacity(.{
+                .key = k,
+                .entry = v,
+            });
         }
 
-        const total = idx;
+        const total = candidates.items.len;
         if (total == 0) {
             try self.shelves.ensureUnusedCapacity(self.allocator, 1);
             self.entries.clearRetainingCapacity();
             self.shelves.clearRetainingCapacity();
             self.next_shelf_y = 1;
-            @memset(self.pixels, 0);
+            @memset(self.pixels.slice(), 0);
             self.dirty = true;
             self.repack_epoch +%= 1;
             return;
         }
 
-        const active = candidates[0..total];
-
         // Preserve entries from protect_frame (>=) first, then newest frames descending,
         // breaking intra-frame ties by monotonic access sequence.
-        std.sort.block(EvictCandidate, active, protect_frame, struct {
+        std.sort.block(EvictCandidate, candidates.items, protect_frame, struct {
             fn lessThan(pf: u64, a: EvictCandidate, b: EvictCandidate) bool {
                 const a_prot = a.entry.last_used_frame >= pf;
                 const b_prot = b.entry.last_used_frame >= pf;
@@ -334,7 +341,7 @@ pub const ImageAtlas = struct {
             self.entries.clearRetainingCapacity();
             self.shelves.clearRetainingCapacity();
             self.next_shelf_y = 1;
-            @memset(self.pixels, 0);
+            @memset(self.pixels.slice(), 0);
             self.dirty = true;
             self.eviction_count += total;
             self.repack_epoch +%= 1;
@@ -342,7 +349,7 @@ pub const ImageAtlas = struct {
         }
 
         // Pack kept entries tallest-first to minimize shelf fragmentation.
-        std.sort.block(EvictCandidate, active[0..keep_count], {}, struct {
+        std.sort.block(EvictCandidate, candidates.items[0..keep_count], {}, struct {
             fn lessThan(_: void, a: EvictCandidate, b: EvictCandidate) bool {
                 if (a.entry.h != b.entry.h) return a.entry.h > b.entry.h;
                 return a.entry.w > b.entry.w;
@@ -352,15 +359,15 @@ pub const ImageAtlas = struct {
         var new_shelves: std.ArrayListUnmanaged(Shelf) = .empty;
         errdefer new_shelves.deinit(self.allocator);
 
-        var new_entries = std.AutoHashMap(IconKey, Entry).init(self.allocator);
-        errdefer new_entries.deinit();
-        try new_entries.ensureTotalCapacity(@intCast(keep_count + 1));
+        var new_entries: std.AutoArrayHashMapUnmanaged(IconKey, Entry) = .empty;
+        errdefer new_entries.deinit(self.allocator);
+        try new_entries.ensureTotalCapacity(self.allocator, @intCast(keep_count + 1));
 
         var new_next_shelf_y: u32 = 1;
         var kept_ok: usize = 0;
         var kept_bytes: usize = 0;
 
-        for (active[0..keep_count]) |*cand| {
+        for (candidates.items[0..keep_count]) |*cand| {
             if (try packRectInShelves(
                 self.allocator,
                 &new_shelves,
@@ -391,18 +398,19 @@ pub const ImageAtlas = struct {
         // Ensure room for at least one subsequent shelf before committing state swap.
         try new_shelves.ensureUnusedCapacity(self.allocator, 1);
 
-        const staging = try self.allocator.alloc(u8, kept_bytes);
-        defer self.allocator.free(staging);
+        var staging = try std.zest.OwnedSlice(u8).init(self.allocator, kept_bytes);
+        defer staging.deinit(self.allocator);
+        @memset(staging.slice(), 0);
 
         var stage_off: usize = 0;
-        for (active[0..keep_count]) |cand| {
+        for (candidates.items[0..keep_count]) |cand| {
             if (!cand.keep) continue;
             copyRgbaSubrect(
-                self.pixels,
+                self.pixels.slice(),
                 self.width,
                 cand.entry.x,
                 cand.entry.y,
-                staging[stage_off..],
+                staging.slice()[stage_off..],
                 cand.entry.w,
                 0,
                 0,
@@ -413,27 +421,27 @@ pub const ImageAtlas = struct {
         }
 
         // Commit infallibly
-        @memset(self.pixels, 0);
+        @memset(self.pixels.slice(), 0);
         stage_off = 0;
-        for (active[0..keep_count]) |cand| {
+        for (candidates.items[0..keep_count]) |cand| {
             if (!cand.keep) continue;
             const bytes = @as(usize, cand.entry.w) * @as(usize, cand.entry.h) * 4;
             blitRgba(
-                self.pixels,
+                self.pixels.slice(),
                 self.width,
                 cand.new_x,
                 cand.new_y,
                 cand.entry.w,
                 cand.entry.h,
-                staging[stage_off .. stage_off + bytes],
+                staging.constSlice()[stage_off .. stage_off + bytes],
             );
             stage_off += bytes;
         }
 
-        self.shelves.deinit(self.allocator);
-        self.shelves = new_shelves;
-        self.entries.deinit();
-        self.entries = new_entries;
+        var old_shelves = std.zest.replace(&self.shelves, new_shelves);
+        old_shelves.deinit(self.allocator);
+        var old_entries = std.zest.replace(&self.entries, new_entries);
+        old_entries.deinit(self.allocator);
         self.next_shelf_y = new_next_shelf_y;
         self.dirty = true;
         self.eviction_count += total - kept_ok;
@@ -462,36 +470,41 @@ pub const ImageAtlas = struct {
             return error.ImageTooLarge;
         }
 
-        if (self.entries.getPtr(key)) |existing| {
+        if (self.entries.get(key)) |existing| {
             if (existing.w == w and existing.h == h) {
-                blitRgba(self.pixels, self.width, existing.x, existing.y, w, h, rgba);
-                existing.last_used_frame = frame_idx;
-                existing.last_used_seq = self.nextSeq();
+                blitRgba(self.pixels.slice(), self.width, existing.x, existing.y, w, h, rgba);
+                const seq = self.nextSeq();
+                var updated = existing;
+                updated.last_used_frame = frame_idx;
+                updated.last_used_seq = seq;
+                self.entries.putAssumeCapacity(key, updated);
                 self.dirty = true;
-                return .{ existing.u0, existing.v0, existing.u1, existing.v1 };
+                return .{ updated.u0, updated.v0, updated.u1, updated.v1 };
             }
 
             if (self.entries.count() == 1) {
                 try self.shelves.ensureUnusedCapacity(self.allocator, 1);
-                clearRgbaRect(self.pixels, self.width, existing.x, existing.y, existing.w, existing.h);
+                clearRgbaRect(self.pixels.slice(), self.width, existing.x, existing.y, existing.w, existing.h);
                 self.shelves.clearRetainingCapacity();
                 self.next_shelf_y = 1;
                 const pos = (try packRectInShelves(self.allocator, &self.shelves, &self.next_shelf_y, self.width, self.height, w, h)).?;
                 const seq = self.nextSeq();
-                existing.* = makeEntry(self.width, self.height, pos.x, pos.y, w, h, frame_idx, seq);
-                blitRgba(self.pixels, self.width, pos.x, pos.y, w, h, rgba);
+                const updated = makeEntry(self.width, self.height, pos.x, pos.y, w, h, frame_idx, seq);
+                self.entries.putAssumeCapacity(key, updated);
+                blitRgba(self.pixels.slice(), self.width, pos.x, pos.y, w, h, rgba);
                 self.dirty = true;
-                return .{ existing.u0, existing.v0, existing.u1, existing.v1 };
+                return .{ updated.u0, updated.v0, updated.u1, updated.v1 };
             }
 
             // Try packing alongside existing entry first; only clear old rect after packing succeeds.
             if (try packRectInShelves(self.allocator, &self.shelves, &self.next_shelf_y, self.width, self.height, w, h)) |pos| {
-                clearRgbaRect(self.pixels, self.width, existing.x, existing.y, existing.w, existing.h);
+                clearRgbaRect(self.pixels.slice(), self.width, existing.x, existing.y, existing.w, existing.h);
                 const seq = self.nextSeq();
-                existing.* = makeEntry(self.width, self.height, pos.x, pos.y, w, h, frame_idx, seq);
-                blitRgba(self.pixels, self.width, pos.x, pos.y, w, h, rgba);
+                const updated = makeEntry(self.width, self.height, pos.x, pos.y, w, h, frame_idx, seq);
+                self.entries.putAssumeCapacity(key, updated);
+                blitRgba(self.pixels.slice(), self.width, pos.x, pos.y, w, h, rgba);
                 self.dirty = true;
-                return .{ existing.u0, existing.v0, existing.u1, existing.v1 };
+                return .{ updated.u0, updated.v0, updated.u1, updated.v1 };
             }
 
             // Transactional eviction repack excluding `key` so OOM preserves `existing` intact.
@@ -501,11 +514,11 @@ pub const ImageAtlas = struct {
                 try self.evictHalfAndRepack(frame_idx, allow_evict_protected, skip_key);
                 skip_key = null;
                 if (try packRectInShelves(self.allocator, &self.shelves, &self.next_shelf_y, self.width, self.height, w, h)) |pos| {
-                    try self.entries.ensureUnusedCapacity(1);
+                    try self.entries.ensureUnusedCapacity(self.allocator, 1);
                     const seq = self.nextSeq();
                     const entry = makeEntry(self.width, self.height, pos.x, pos.y, w, h, frame_idx, seq);
                     self.entries.putAssumeCapacity(key, entry);
-                    blitRgba(self.pixels, self.width, pos.x, pos.y, w, h, rgba);
+                    blitRgba(self.pixels.slice(), self.width, pos.x, pos.y, w, h, rgba);
                     self.dirty = true;
                     return .{ entry.u0, entry.v0, entry.u1, entry.v1 };
                 }
@@ -515,13 +528,13 @@ pub const ImageAtlas = struct {
             return error.ImageTooLarge;
         }
 
-        try self.entries.ensureUnusedCapacity(1);
+        try self.entries.ensureUnusedCapacity(self.allocator, 1);
 
         if (try packRectInShelves(self.allocator, &self.shelves, &self.next_shelf_y, self.width, self.height, w, h)) |pos| {
             const seq = self.nextSeq();
             const entry = makeEntry(self.width, self.height, pos.x, pos.y, w, h, frame_idx, seq);
             self.entries.putAssumeCapacity(key, entry);
-            blitRgba(self.pixels, self.width, pos.x, pos.y, w, h, rgba);
+            blitRgba(self.pixels.slice(), self.width, pos.x, pos.y, w, h, rgba);
             self.dirty = true;
             return .{ entry.u0, entry.v0, entry.u1, entry.v1 };
         }
@@ -530,11 +543,11 @@ pub const ImageAtlas = struct {
         while (self.entries.count() > 0) {
             try self.evictHalfAndRepack(frame_idx, allow_evict_protected, null);
             if (try packRectInShelves(self.allocator, &self.shelves, &self.next_shelf_y, self.width, self.height, w, h)) |pos| {
-                try self.entries.ensureUnusedCapacity(1);
+                try self.entries.ensureUnusedCapacity(self.allocator, 1);
                 const seq = self.nextSeq();
                 const entry = makeEntry(self.width, self.height, pos.x, pos.y, w, h, frame_idx, seq);
                 self.entries.putAssumeCapacity(key, entry);
-                blitRgba(self.pixels, self.width, pos.x, pos.y, w, h, rgba);
+                blitRgba(self.pixels.slice(), self.width, pos.x, pos.y, w, h, rgba);
                 self.dirty = true;
                 return .{ entry.u0, entry.v0, entry.u1, entry.v1 };
             }
@@ -574,11 +587,12 @@ pub const ImageAtlas = struct {
             return error.ImageTooLarge;
         }
 
-        const buf = try self.allocator.alloc(u8, @as(usize, px_u32) * @as(usize, px_u32) * 4);
-        defer self.allocator.free(buf);
+        var buf = try std.zest.OwnedSlice(u8).init(self.allocator, @as(usize, px_u32) * @as(usize, px_u32) * 4);
+        defer buf.deinit(self.allocator);
+        @memset(buf.slice(), 0);
 
-        rasterizeBuiltinIconSdf(icon, px_u32, buf);
-        return try self.insertRgba(key, px_u32, px_u32, buf, frame_idx);
+        rasterizeBuiltinIconSdf(icon, px_u32, buf.slice());
+        return try self.insertRgba(key, px_u32, px_u32, buf.constSlice(), frame_idx);
     }
 };
 

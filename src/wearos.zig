@@ -1,3 +1,4 @@
+//! Audited `.zig` platform substrate: Wear OS curved-text layout and `glyph_atlas` C-FFI integration.
 const std = @import("std");
 const core = @import("core.zig");
 const glyph_atlas = @import("glyph_atlas.zig");

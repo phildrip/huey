@@ -1,6 +1,6 @@
 const std = @import("std");
-const core = @import("core.zig");
-const tokens = @import("tokens.zig");
+const core = @import("core_types.zest");
+const tokens = @import("tokens_core.zest");
 
 const POOL_MAX_SPRINGS: usize = 64;
 const POOL_MAX_COLORS: usize = 16;

@@ -1,3 +1,4 @@
+//! Audited `.zig` FFI substrate: exports the C ABI (`export fn` / `extern` structs) for external language bindings.
 const std = @import("std");
 const core = @import("core.zig");
 const events = @import("events.zig");

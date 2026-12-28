@@ -5,47 +5,47 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$REPO_ROOT"
 
-ZIG="${ZIG:-/home/phil/.local/bin/zig}"
+ZEST="${ZEST:-zest}"
 ANDROID_SDK="${ANDROID_SDK:-/home/phil/Android/Sdk}"
 NDK="${NDK:-$ANDROID_SDK/ndk/21.1.6352462}"
 BUILD_TOOLS="${BUILD_TOOLS:-$ANDROID_SDK/build-tools/35.0.0}"
 PLATFORM_JAR="${PLATFORM_JAR:-$ANDROID_SDK/platforms/android-25/android.jar}"
 
 echo "[0/5] Running unit tests..."
-"$ZIG" test "$REPO_ROOT/src/core_test.zig"
-"$ZIG" test "$REPO_ROOT/src/glyph_atlas_test.zig" -I"$REPO_ROOT/vendor" "$REPO_ROOT/src/stb_truetype_impl.c" -lc -lm
-"$ZIG" test "$REPO_ROOT/src/events_test.zig"
-"$ZIG" test "$REPO_ROOT/src/headless_test.zig"
-"$ZIG" test "$REPO_ROOT/src/focus_test.zig"
-"$ZIG" test "$REPO_ROOT/src/layout_test.zig"
-"$ZIG" test "$REPO_ROOT/src/clip_ime_test.zig"
-"$ZIG" test "$REPO_ROOT/src/virtual_scroll_test.zig"
-"$ZIG" test "$REPO_ROOT/src/reconcile_test.zig"
-"$ZIG" test "$REPO_ROOT/src/async_queue_test.zig"
-"$ZIG" test "$REPO_ROOT/src/tokens_test.zig"
-"$ZIG" test "$REPO_ROOT/src/theme_test.zig"
-"$ZIG" test "$REPO_ROOT/src/c_abi_test.zig" -I"$REPO_ROOT/include" -lc
-"$ZIG" test "$REPO_ROOT/src/declarative_test.zig"
-"$ZIG" test "$REPO_ROOT/src/text_edit_test.zig"
-"$ZIG" test "$REPO_ROOT/src/a11y_test.zig"
-"$ZIG" test "$REPO_ROOT/src/image_atlas_test.zig"
-"$ZIG" test "$REPO_ROOT/src/ipc_bridge_test.zig"
-"$ZIG" test "$REPO_ROOT/src/touch_ergonomics_test.zig"
-"$ZIG" test "$REPO_ROOT/src/color_pipeline_test.zig"
-"$ZIG" test "$REPO_ROOT/src/wearos_test.zig"
-"$ZIG" test "$REPO_ROOT/src/wear_circular_test.zig"
-"$ZIG" test "$REPO_ROOT/src/hold_confirm_test.zig"
-"$ZIG" test "$REPO_ROOT/src/text_input_test.zig"
-"$ZIG" test "$REPO_ROOT/src/controls_test.zig"
-"$ZIG" test "$REPO_ROOT/src/primitives_test.zig"
-"$ZIG" test "$REPO_ROOT/src/android_platform_test.zig"
-"$ZIG" test "$REPO_ROOT/src/multi_window_test.zig"
-"$ZIG" test "$REPO_ROOT/src/wayland_test.zig"
-"$ZIG" test "$REPO_ROOT/src/workbench_test.zig"
-"$ZIG" test "$REPO_ROOT/src/overlay_test.zig"
-"$ZIG" test "$REPO_ROOT/src/animation_test.zig"
-"$ZIG" test --dep huey -Mroot="$REPO_ROOT/demos/stratifi-bar/stratifi_demo_test.zig" -Mhuey="$REPO_ROOT/src/huey.zig"
-"$ZIG" test --dep huey -I"$REPO_ROOT/vendor" -lc -lm "$REPO_ROOT/src/stb_truetype_impl.c" -Mroot="$SCRIPT_DIR/showcase_scene_test.zig" -Mhuey="$REPO_ROOT/src/huey.zig"
+"$ZEST" test "$REPO_ROOT/src/core_test.zig"
+"$ZEST" test "$REPO_ROOT/src/glyph_atlas_test.zig" -lc -lm
+"$ZEST" test "$REPO_ROOT/src/events_test.zig"
+"$ZEST" test "$REPO_ROOT/src/headless_test.zig"
+"$ZEST" test "$REPO_ROOT/src/focus_test.zig"
+"$ZEST" test "$REPO_ROOT/src/layout_test.zig"
+"$ZEST" test "$REPO_ROOT/src/clip_ime_test.zig"
+"$ZEST" test "$REPO_ROOT/src/virtual_scroll_test.zig"
+"$ZEST" test "$REPO_ROOT/src/reconcile_test.zig"
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/async_queue_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/tokens_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test "$REPO_ROOT/src/theme_test.zest"
+"$ZEST" test "$REPO_ROOT/src/c_abi_test.zig" -I"$REPO_ROOT/include" -lc
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/declarative_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test "$REPO_ROOT/src/text_edit_test.zig"
+"$ZEST" test "$REPO_ROOT/src/a11y_test.zig"
+"$ZEST" test "$REPO_ROOT/src/image_atlas_test.zig"
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/ipc_bridge_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test "$REPO_ROOT/src/touch_ergonomics_test.zig"
+"$ZEST" test "$REPO_ROOT/src/color_pipeline_test.zig"
+"$ZEST" test "$REPO_ROOT/src/wearos_test.zig"
+"$ZEST" test "$REPO_ROOT/src/wear_circular_test.zig"
+"$ZEST" test "$REPO_ROOT/src/hold_confirm_test.zest"
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/text_input_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/controls_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/primitives_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test "$REPO_ROOT/src/android_platform_test.zig"
+"$ZEST" test "$REPO_ROOT/src/multi_window_test.zest"
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/wayland_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/workbench_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/overlay_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test "$REPO_ROOT/src/animation_test.zest"
+"$ZEST" test --dep huey -Mroot="$REPO_ROOT/demos/stratifi-bar/stratifi_demo_test.zig" --dep os_raw -Mhuey="$REPO_ROOT/src/huey.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test --dep huey -lc -lm -Mroot="$SCRIPT_DIR/showcase_scene_test.zig" --dep os_raw -Mhuey="$REPO_ROOT/src/huey.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
 
 SYSROOT_INC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
 TARGET_INC="$SYSROOT_INC/aarch64-linux-android"
@@ -73,7 +73,7 @@ darwin_sdk_dir=
 EOF
 
 echo "[1/5] Compiling libhuey.so (aarch64-linux-android, ReleaseSmall)..."
-"$ZIG" build-lib \
+"$ZEST" build-lib \
   -dynamic \
   -fPIC \
   -fstrip \
@@ -88,11 +88,14 @@ echo "[1/5] Compiling libhuey.so (aarch64-linux-android, ReleaseSmall)..."
   -L"$NDK_LIBS" \
   -lc -lm -landroid -llog -lEGL -lGLESv3 \
   "$REPO_ROOT/src/sokol_impl.c" \
-  "$REPO_ROOT/src/stb_truetype_impl.c" \
   -Mroot="$SCRIPT_DIR/android_main.zig" \
   -target aarch64-linux-android.24 \
   -O ReleaseSmall \
-  -Mhuey="$REPO_ROOT/src/huey.zig"
+  --dep os_raw \
+  -Mhuey="$REPO_ROOT/src/huey.zig" \
+  -target aarch64-linux-android.24 \
+  -O ReleaseSmall \
+  -Mos_raw="$REPO_ROOT/src/os_raw.zig"
 
 echo "[2/5] Compiling resources & linking base APK with aapt2..."
 rm -f "$UNALIGNED_APK" "$ALIGNED_APK" "$FINAL_APK" "$BUILD_DIR/res.zip"

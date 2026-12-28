@@ -1,3 +1,4 @@
+//! Audited `.zig` host substrate: live `MmapTokenBuffer` file-watching workbench over `core.LayoutArena` and `declarative`.
 const std = @import("std");
 const core = @import("core.zig");
 const tokens = @import("tokens.zig");
@@ -162,16 +163,15 @@ pub const Workbench = struct {
         );
 
         const json_copy = try self.allocator.dupe(u8, json_bytes);
-        errdefer self.allocator.free(json_copy);
 
         if (self.last_json) |old_json| {
             self.allocator.free(old_json);
         }
-        self.string_arena.deinit();
+        std.mem.swap(std.heap.ArenaAllocator, &self.string_arena, &next_strings);
+        next_strings.deinit();
         self.arena.deinit();
 
         self.arena = next_arena;
-        self.string_arena = next_strings;
         self.last_json = json_copy;
         self.scene_source = .json;
         self.dirty = true;
@@ -210,8 +210,7 @@ pub const Workbench = struct {
         errdefer if (!committed) next_buf.close();
 
         const next_table = next_buf.active;
-        var next_scene_opt = try buildSceneForTable(self.allocator, self.scene_source, self.last_json, next_table);
-        errdefer if (next_scene_opt) |*s| s.deinit(self.allocator);
+        const next_scene_opt = try buildSceneForTable(self.allocator, self.scene_source, self.last_json, next_table);
 
         if (self.mmap_tokens != null) {
             var old_buf = self.mmap_tokens.?;
@@ -245,8 +244,7 @@ pub const Workbench = struct {
             (cur_table.checksum != self.token_table.checksum);
         if (!disk_changed and !out_of_sync) return false;
 
-        var next_scene_opt = try buildSceneForTable(self.allocator, self.scene_source, self.last_json, cur_table);
-        errdefer if (next_scene_opt) |*s| s.deinit(self.allocator);
+        const next_scene_opt = try buildSceneForTable(self.allocator, self.scene_source, self.last_json, cur_table);
 
         if (next_scene_opt) |next_scene| {
             if (self.last_json) |old_json| {
@@ -363,7 +361,6 @@ pub const Workbench = struct {
                     json_bytes,
                 );
                 const json_copy = try allocator.dupe(u8, json_bytes);
-                errdefer allocator.free(json_copy);
                 return .{
                     .arena = next_arena,
                     .strings = next_strings,

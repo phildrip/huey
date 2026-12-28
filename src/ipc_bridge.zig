@@ -1,3 +1,4 @@
+//! Audited `.zig` OS substrate: Linux UNIX-domain socket IPC server/client with `SO_PEERCRED` via `os_raw`.
 const std = @import("std");
 const linux = std.os.linux;
 const os_raw = @import("os_raw");

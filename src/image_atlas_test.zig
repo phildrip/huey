@@ -1,5 +1,5 @@
 const std = @import("std");
-const ia = @import("image_atlas.zig");
+const ia = @import("image_atlas.zest");
 
 test "ImageAtlas packs RGBA8 icons, tracks memory budget, and evicts LRU entries cleanly on overflow" {
     // 128x128 RGBA8 atlas = 64 KB budget
@@ -129,10 +129,10 @@ test "ImageAtlas in-place update of existing key overwrites pixels without repac
     const entry = atlas.entries.get(k).?;
     try std.testing.expectEqual(@as(u64, 5), entry.last_used_frame);
     const off = (@as(usize, entry.y) * atlas.width + @as(usize, entry.x)) * 4;
-    try std.testing.expectEqual(@as(u8, 200), atlas.pixels[off + 0]);
-    try std.testing.expectEqual(@as(u8, 150), atlas.pixels[off + 1]);
-    try std.testing.expectEqual(@as(u8, 100), atlas.pixels[off + 2]);
-    try std.testing.expectEqual(@as(u8, 250), atlas.pixels[off + 3]);
+    try std.testing.expectEqual(@as(u8, 200), atlas.pixels.items[off + 0]);
+    try std.testing.expectEqual(@as(u8, 150), atlas.pixels.items[off + 1]);
+    try std.testing.expectEqual(@as(u8, 100), atlas.pixels.items[off + 2]);
+    try std.testing.expectEqual(@as(u8, 250), atlas.pixels.items[off + 3]);
 }
 
 test "ImageAtlas built-in SDF icons have non-zero pixel coverage, white RGB, and transparent 1px border" {
@@ -170,10 +170,10 @@ test "ImageAtlas built-in SDF icons have non-zero pixel coverage, white RGB, and
             var x: u32 = 0;
             while (x < entry.w) : (x += 1) {
                 const off = (@as(usize, entry.y + y) * atlas.width + @as(usize, entry.x + x)) * 4;
-                try std.testing.expectEqual(@as(u8, 255), atlas.pixels[off + 0]);
-                try std.testing.expectEqual(@as(u8, 255), atlas.pixels[off + 1]);
-                try std.testing.expectEqual(@as(u8, 255), atlas.pixels[off + 2]);
-                const a = atlas.pixels[off + 3];
+                try std.testing.expectEqual(@as(u8, 255), atlas.pixels.items[off + 0]);
+                try std.testing.expectEqual(@as(u8, 255), atlas.pixels.items[off + 1]);
+                try std.testing.expectEqual(@as(u8, 255), atlas.pixels.items[off + 2]);
+                const a = atlas.pixels.items[off + 3];
                 if (a > 0) non_zero_alpha += 1;
                 if (a == 255) full_alpha += 1;
             }
@@ -186,8 +186,8 @@ test "ImageAtlas built-in SDF icons have non-zero pixel coverage, white RGB, and
         while (bx <= entry.x + entry.w) : (bx += 1) {
             const top_off = (@as(usize, entry.y - 1) * atlas.width + bx) * 4;
             const bot_off = (@as(usize, entry.y + entry.h) * atlas.width + bx) * 4;
-            try std.testing.expectEqual(@as(u8, 0), atlas.pixels[top_off + 3]);
-            try std.testing.expectEqual(@as(u8, 0), atlas.pixels[bot_off + 3]);
+            try std.testing.expectEqual(@as(u8, 0), atlas.pixels.items[top_off + 3]);
+            try std.testing.expectEqual(@as(u8, 0), atlas.pixels.items[bot_off + 3]);
         }
     }
     try std.testing.expectEqual(@as(usize, all_icons.len), atlas.cachedCount());
@@ -242,7 +242,7 @@ test "ImageAtlas LRU eviction preserves recently accessed and current-frame entr
     // Verify k_hot pixels remained 0xCC after repack
     const hot_entry = atlas.entries.get(k_hot).?;
     const off = (@as(usize, hot_entry.y) * atlas.width + @as(usize, hot_entry.x)) * 4;
-    try std.testing.expectEqual(@as(u8, 0xCC), atlas.pixels[off]);
+    try std.testing.expectEqual(@as(u8, 0xCC), atlas.pixels.items[off]);
 }
 
 test "ImageAtlas replacing sole entry with different dimensions succeeds cleanly without wedging" {
@@ -266,7 +266,7 @@ test "ImageAtlas replacing sole entry with different dimensions succeeds cleanly
     try std.testing.expectEqual(@as(u32, 32), entry.w);
     try std.testing.expectEqual(@as(u32, 32), entry.h);
     const off = (@as(usize, entry.y) * atlas.width + @as(usize, entry.x)) * 4;
-    try std.testing.expectEqual(@as(u8, 0x55), atlas.pixels[off]);
+    try std.testing.expectEqual(@as(u8, 0x55), atlas.pixels.items[off]);
 }
 
 test "ImageAtlas OOM during insertRgba replacement preserves previous entry and pixels intact" {
@@ -308,7 +308,7 @@ test "ImageAtlas OOM during insertRgba replacement preserves previous entry and 
     const e1 = atlas.entries.get(k1).?;
     try std.testing.expectEqual(@as(u32, 30), e1.w);
     const off1 = (@as(usize, e1.y) * atlas.width + @as(usize, e1.x)) * 4;
-    try std.testing.expectEqual(@as(u8, 0x11), atlas.pixels[off1]);
+    try std.testing.expectEqual(@as(u8, 0x11), atlas.pixels.items[off1]);
 }
 
 test "ImageAtlas single-frame overflow evicts oldest-sequence entries cleanly via access_seq" {
@@ -380,7 +380,7 @@ test "ImageAtlas getOrRasterizeIcon rejects size_logical == 0, clamps 1e35 to 25
             var x: u32 = 0;
             while (x < 8) : (x += 1) {
                 const off = (@as(usize, e.y + y) * atlas.width + @as(usize, e.x + x)) * 4;
-                if (atlas.pixels[off + 3] > 0) any_alpha = true;
+                if (atlas.pixels.items[off + 3] > 0) any_alpha = true;
             }
         }
         try std.testing.expect(any_alpha);

@@ -1,5 +1,5 @@
 const std = @import("std");
-const prim = @import("widgets/primitives.zig");
+const prim = @import("widgets/primitives.zest");
 const core = @import("core.zig");
 const tokens = @import("tokens.zig");
 
@@ -197,4 +197,23 @@ test "Primitives M5/L7/L8: emitAlert on 0.5dp height, emitSpinner small rect & e
     try std.testing.expect(quads[1].pos_size[3] < quads[0].pos_size[3]);
     try std.testing.expectEqual(@as(usize, 1), prim.emitKbd(.{ .x = 10, .y = 10, .w = 32, .h = 4 }, 2.0, &tbl, &quads, clip));
     try std.testing.expectEqual(@as(usize, 0), prim.emitKbd(.{ .x = 10, .y = 10, .w = 0, .h = 20 }, 2.0, &tbl, &quads, clip));
+}
+
+test "primitives: CarIcon quads carry AMBIENT_FG_SDF_MODE and survive ambient transform" {
+    const wearos = @import("wearos.zig");
+    var quads: [32]core.QuadInstance = @splat(core.QuadInstance.empty);
+    const clip = [4]f32{ 0, 0, 466, 466 };
+    for ([_]prim.CarIcon{ .lock, .unlock, .frunk, .trunk, .headlights, .key, .power, .settings }) |icon| {
+        const n = prim.emitCarIcon(icon, .{ .x = 20, .y = 20, .w = 28, .h = 28 }, 2.0, core.Nord.snow_storm_2, &quads, clip);
+        try std.testing.expect(n >= 2);
+        for (quads[0..n]) |q| {
+            try std.testing.expectEqual(wearos.AMBIENT_FG_SDF_MODE, q.params[3]);
+        }
+        wearos.transformQuadsForAmbient(quads[0..n], false);
+        for (quads[0..n]) |q| {
+            const has_fg = (q.color[3] > 0.0 and q.color[0] > 0.1) or
+                (q.border_color[3] > 0.0 and q.border_color[0] > 0.1);
+            try std.testing.expect(has_fg);
+        }
+    }
 }

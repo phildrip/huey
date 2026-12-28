@@ -1,7 +1,7 @@
 const std = @import("std");
 const core = @import("../core.zig");
-const tokens = @import("../tokens.zig");
-const anim = @import("../animation.zig");
+const tokens = @import("../tokens_core.zest");
+const anim = @import("../animation.zest");
 
 pub const ButtonVariant = enum {
     primary,

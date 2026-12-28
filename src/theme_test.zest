@@ -1,7 +1,7 @@
 const std = @import("std");
-const theme = @import("theme.zig");
-const tokens = @import("tokens.zig");
-const core = @import("core.zig");
+const theme = @import("theme.zest");
+const tokens = @import("tokens_core.zest");
+const core = @import("core_types.zest");
 
 test "ThemePreset: all built-in presets pass WCAG AA text/surface contrast" {
     const presets = [_]theme.ThemePreset{

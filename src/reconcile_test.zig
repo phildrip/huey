@@ -1,5 +1,5 @@
 const std = @import("std");
-const reconcile = @import("reconcile.zig");
+const reconcile = @import("reconcile.zest");
 
 test "WidgetStateStore preserves retained state across dynamic index-0 insertion and GCs unvisited nodes" {
     var store = reconcile.WidgetStateStore.init(std.testing.allocator);

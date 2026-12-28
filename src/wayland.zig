@@ -1,3 +1,4 @@
+//! Audited `.zig` OS substrate: raw Linux UNIX-socket / `epoll` Wayland wire-protocol client via `os_raw`.
 const std = @import("std");
 const builtin = @import("builtin");
 const linux = std.os.linux;

@@ -5,23 +5,23 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$REPO_ROOT"
 
-ZIG="${ZIG:-/home/phil/.local/bin/zig}"
+ZEST="${ZEST:-zest}"
 ANDROID_SDK="${ANDROID_SDK:-/home/phil/Android/Sdk}"
 NDK="${NDK:-$ANDROID_SDK/ndk/21.1.6352462}"
 BUILD_TOOLS="${BUILD_TOOLS:-$ANDROID_SDK/build-tools/35.0.0}"
 PLATFORM_JAR="${PLATFORM_JAR:-$ANDROID_SDK/platforms/android-34/android.jar}"
 
 echo "[0/5] Running Wear OS showcase, theme & animation unit tests..."
-"$ZIG" test "$REPO_ROOT/src/theme_test.zig"
-"$ZIG" test "$REPO_ROOT/src/animation_test.zig"
-"$ZIG" test "$REPO_ROOT/src/wearos_test.zig"
-"$ZIG" test "$REPO_ROOT/src/wear_circular_test.zig"
-"$ZIG" test "$REPO_ROOT/src/hold_confirm_test.zig"
-"$ZIG" test "$REPO_ROOT/src/text_input_test.zig"
-"$ZIG" test "$REPO_ROOT/src/controls_test.zig"
-"$ZIG" test "$REPO_ROOT/src/primitives_test.zig"
-"$ZIG" test "$REPO_ROOT/src/android_platform_test.zig"
-"$ZIG" test --dep huey -I"$REPO_ROOT/vendor" -lc -lm "$REPO_ROOT/src/stb_truetype_impl.c" -Mroot="$SCRIPT_DIR/wear_showcase_scene_test.zig" -Mhuey="$REPO_ROOT/src/huey.zig"
+"$ZEST" test "$REPO_ROOT/src/theme_test.zest"
+"$ZEST" test "$REPO_ROOT/src/animation_test.zest"
+"$ZEST" test "$REPO_ROOT/src/wearos_test.zig"
+"$ZEST" test "$REPO_ROOT/src/wear_circular_test.zig"
+"$ZEST" test "$REPO_ROOT/src/hold_confirm_test.zest"
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/text_input_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/controls_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test --dep os_raw -Mroot="$REPO_ROOT/src/primitives_test.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
+"$ZEST" test "$REPO_ROOT/src/android_platform_test.zig"
+"$ZEST" test --dep huey -lc -lm -Mroot="$SCRIPT_DIR/wear_showcase_scene_test.zig" --dep os_raw -Mhuey="$REPO_ROOT/src/huey.zig" -Mos_raw="$REPO_ROOT/src/os_raw.zig"
 
 SYSROOT_INC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
 TARGET_INC="$SYSROOT_INC/arm-linux-androideabi"
@@ -49,7 +49,7 @@ darwin_sdk_dir=
 EOF
 
 echo "[1/5] Compiling libhuey.so (arm-linux-androideabi.24, ReleaseSmall)..."
-"$ZIG" build-lib \
+"$ZEST" build-lib \
   -dynamic \
   -fPIC \
   -fstrip \
@@ -64,7 +64,6 @@ echo "[1/5] Compiling libhuey.so (arm-linux-androideabi.24, ReleaseSmall)..."
   -L"$NDK_LIBS" \
   -lc -lm -landroid -llog -lEGL -lGLESv3 \
   "$REPO_ROOT/src/sokol_impl.c" \
-  "$REPO_ROOT/src/stb_truetype_impl.c" \
   -Mroot="$SCRIPT_DIR/wear_entry.zig" \
   -target arm-linux-androideabi.24 \
   -O ReleaseSmall \
@@ -77,7 +76,11 @@ echo "[1/5] Compiling libhuey.so (arm-linux-androideabi.24, ReleaseSmall)..."
   -Mwear_showcase="$SCRIPT_DIR/wear_showcase_scene.zig" \
   -target arm-linux-androideabi.24 \
   -O ReleaseSmall \
-  -Mhuey="$REPO_ROOT/src/huey.zig"
+  --dep os_raw \
+  -Mhuey="$REPO_ROOT/src/huey.zig" \
+  -target arm-linux-androideabi.24 \
+  -O ReleaseSmall \
+  -Mos_raw="$REPO_ROOT/src/os_raw.zig"
 
 echo "[2/5] Compiling Wear OS resources & linking base APK with aapt2 (android-34)..."
 rm -f "$UNALIGNED_APK" "$ALIGNED_APK" "$FINAL_APK" "$BUILD_DIR/res-wear.zip"

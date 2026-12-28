@@ -1,5 +1,5 @@
 const std = @import("std");
-const vs = @import("virtual_scroll.zig");
+const vs = @import("virtual_scroll.zest");
 const core = @import("core.zig");
 
 test "SumTree resolves visible viewport over 1,000,000 variable-height rows in sub-millisecond time" {

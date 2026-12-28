@@ -1,6 +1,6 @@
 const std = @import("std");
-const core = @import("core.zig");
-const animation = @import("animation.zig");
+const core = @import("core_types.zest");
+const animation = @import("animation.zest");
 const wearos = @import("wearos.zig");
 
 pub const MAX_SPARKS: usize = 48;
@@ -205,31 +205,36 @@ pub const HoldToConfirm = struct {
         return self.nextRand01() * 2.0 - 1.0;
     }
 
-    fn allocSparkSlot(self: *HoldToConfirm) *Spark {
+    fn allocSparkSlotIndex(self: *const HoldToConfirm) usize {
         var oldest_idx: usize = 0;
         var min_life: f32 = std.math.floatMax(f32);
         for (&self.sparks, 0..) |*sp, i| {
-            if (!sp.active) return sp;
+            if (!sp.active) return i;
             if (sp.life < min_life) {
                 min_life = sp.life;
                 oldest_idx = i;
             }
         }
-        return &self.sparks[oldest_idx];
+        return oldest_idx;
     }
 
     fn spawnTrailSpark(self: *HoldToConfirm, prog: f32) void {
-        const slot = self.allocSparkSlot();
+        const slot_idx = self.allocSparkSlotIndex();
         const max_life = 0.24 + self.nextRand01() * 0.20;
         const base_angle = prog * std.math.tau;
-        slot.* = .{
-            .angle_rad = base_angle + self.nextRandSigned() * 0.04,
-            .radial_offset = self.nextRandSigned() * 2.0,
-            .ang_vel = -0.55 - self.nextRand01() * 0.85,
-            .rad_vel = -8.0 - self.nextRand01() * 28.0 + self.nextRandSigned() * 6.0,
+        const angle_rad = base_angle + self.nextRandSigned() * 0.04;
+        const radial_offset = self.nextRandSigned() * 2.0;
+        const ang_vel = -0.55 - self.nextRand01() * 0.85;
+        const rad_vel = -8.0 - self.nextRand01() * 28.0 + self.nextRandSigned() * 6.0;
+        const size = 0.55 + self.nextRand01() * 0.40;
+        self.sparks[slot_idx] = .{
+            .angle_rad = angle_rad,
+            .radial_offset = radial_offset,
+            .ang_vel = ang_vel,
+            .rad_vel = rad_vel,
             .life = max_life,
             .max_life = max_life,
-            .size = 0.55 + self.nextRand01() * 0.40,
+            .size = size,
             .color = arcColorForProgress(prog),
             .active = true,
         };
@@ -237,7 +242,7 @@ pub const HoldToConfirm = struct {
 
     fn spawnBurstSparks(self: *HoldToConfirm) void {
         for (0..BURST_SPARK_COUNT) |i| {
-            const slot = self.allocSparkSlot();
+            const slot_idx = self.allocSparkSlotIndex();
             const t = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(BURST_SPARK_COUNT));
             const base_angle = t * std.math.tau;
             const max_life = 0.35 + self.nextRand01() * 0.25;
@@ -247,14 +252,19 @@ pub const HoldToConfirm = struct {
                 2 => core.Nord.aurora_orange,
                 else => core.Nord.frost_1,
             };
-            slot.* = .{
-                .angle_rad = base_angle + self.nextRandSigned() * 0.06,
-                .radial_offset = self.nextRandSigned() * 1.5,
-                .ang_vel = self.nextRandSigned() * 0.9,
-                .rad_vel = -(22.0 + self.nextRand01() * 52.0),
+            const angle_rad = base_angle + self.nextRandSigned() * 0.06;
+            const radial_offset = self.nextRandSigned() * 1.5;
+            const ang_vel = self.nextRandSigned() * 0.9;
+            const rad_vel = -(22.0 + self.nextRand01() * 52.0);
+            const size = 0.75 + self.nextRand01() * 0.45;
+            self.sparks[slot_idx] = .{
+                .angle_rad = angle_rad,
+                .radial_offset = radial_offset,
+                .ang_vel = ang_vel,
+                .rad_vel = rad_vel,
                 .life = max_life,
                 .max_life = max_life,
-                .size = 0.75 + self.nextRand01() * 0.45,
+                .size = size,
                 .color = burst_col,
                 .active = true,
             };
@@ -292,17 +302,18 @@ pub const HoldToConfirm = struct {
         self.burst_timer_s = @max(0.0, self.burst_timer_s - dt);
 
         switch (self.state) {
-            .holding => |*h| {
-                const pid = h.pointer_id;
-                const prev_elapsed = if (std.math.isFinite(h.elapsed_s) and h.elapsed_s >= 0.0) h.elapsed_s else 0.0;
-                h.elapsed_s = @min(self.hold_duration_s, prev_elapsed + dt);
-                self.progress = @min(1.0, h.elapsed_s / self.hold_duration_s);
+            .holding => |h_val| {
+                const pid = h_val.pointer_id;
+                const prev_elapsed = if (std.math.isFinite(h_val.elapsed_s) and h_val.elapsed_s >= 0.0) h_val.elapsed_s else 0.0;
+                const next_elapsed = @min(self.hold_duration_s, prev_elapsed + dt);
+                self.state = .{ .holding = .{ .pointer_id = pid, .elapsed_s = next_elapsed } };
+                self.progress = @min(1.0, next_elapsed / self.hold_duration_s);
                 self.spawn_accum_s = @min(self.spawn_accum_s + dt, MAX_DT_S);
                 while (self.spawn_accum_s >= TRAIL_SPAWN_INTERVAL_S) {
                     self.spawn_accum_s -= TRAIL_SPAWN_INTERVAL_S;
                     self.spawnTrailSpark(self.progress);
                 }
-                if (h.elapsed_s >= self.hold_duration_s or self.progress >= 1.0) {
+                if (next_elapsed >= self.hold_duration_s or self.progress >= 1.0) {
                     self.progress = 1.0;
                     self.fired_count +%= 1;
                     self.setState(.{ .completed = .{ .pointer_id = pid } });

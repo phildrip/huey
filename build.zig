@@ -89,7 +89,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "reconcile_test", .path = "src/reconcile_test.zig" },
         .{ .name = "async_queue_test", .path = "src/async_queue_test.zig" },
         .{ .name = "tokens_test", .path = "src/tokens_test.zig" },
-        .{ .name = "theme_test", .path = "src/theme_test.zig" },
+        .{ .name = "theme_test", .path = "src/theme_test.zest" },
         .{ .name = "declarative_test", .path = "src/declarative_test.zig" },
         .{ .name = "text_edit_test", .path = "src/text_edit_test.zig" },
         .{ .name = "a11y_test", .path = "src/a11y_test.zig" },
@@ -99,15 +99,15 @@ pub fn build(b: *std.Build) void {
         .{ .name = "color_pipeline_test", .path = "src/color_pipeline_test.zig" },
         .{ .name = "wearos_test", .path = "src/wearos_test.zig" },
         .{ .name = "wear_circular_test", .path = "src/wear_circular_test.zig" },
-        .{ .name = "hold_confirm_test", .path = "src/hold_confirm_test.zig" },
+        .{ .name = "hold_confirm_test", .path = "src/hold_confirm_test.zest" },
         .{ .name = "text_input_test", .path = "src/text_input_test.zig" },
         .{ .name = "controls_test", .path = "src/controls_test.zig" },
         .{ .name = "primitives_test", .path = "src/primitives_test.zig" },
         .{ .name = "android_platform_test", .path = "src/android_platform_test.zig" },
         .{ .name = "overlay_test", .path = "src/overlay_test.zig" },
-        .{ .name = "multi_window_test", .path = "src/multi_window_test.zig" },
+        .{ .name = "multi_window_test", .path = "src/multi_window_test.zest" },
         .{ .name = "wayland_test", .path = "src/wayland_test.zig" },
-        .{ .name = "animation_test", .path = "src/animation_test.zig" },
+        .{ .name = "animation_test", .path = "src/animation_test.zest" },
         .{ .name = "workbench_test", .path = "src/workbench_test.zig" },
         .{ .name = "stratifi_demo_test", .path = "demos/stratifi-bar/stratifi_demo_test.zig", .needs_huey = true },
     };
@@ -146,7 +146,8 @@ pub fn build(b: *std.Build) void {
     });
     test_step.dependOn(&b.addRunArtifact(c_abi_test).step);
 
-    // stb_truetype-backed test suites (-I vendor + src/stb_truetype_impl.c + libc + libm)
+    // stb_truetype-backed test suites (100% native Zest via src/stb_truetype_impl.zest +
+    // src/stb_truetype_impl_ffi.zig + libc + libm).
     const stb_test_suites = [_]struct {
         name: []const u8,
         path: []const u8,
@@ -169,10 +170,6 @@ pub fn build(b: *std.Build) void {
             } else &.{
                 .{ .name = "os_raw", .module = os_raw_mod },
             },
-        });
-        stb_mod.addIncludePath(b.path("vendor"));
-        stb_mod.addCSourceFile(.{
-            .file = b.path("src/stb_truetype_impl.c"),
         });
         stb_mod.linkSystemLibrary("m", .{});
         const stb_test = b.addTest(.{

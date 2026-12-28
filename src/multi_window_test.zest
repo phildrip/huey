@@ -1,5 +1,5 @@
 const std = @import("std");
-const mw = @import("multi_window.zig");
+const mw = @import("multi_window.zest");
 
 test "MultiWindowManager: simultaneous 1.0x, 1.5x, and 2.0x outputs with independent scales and refresh" {
     var mgr = mw.MultiWindowManager.init();

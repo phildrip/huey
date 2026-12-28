@@ -355,7 +355,7 @@ pub fn nextWordBoundary(buf: []const u8, raw_pos: usize) usize {
 }
 
 const Snapshot = struct {
-    text: []u8,
+    text: std.zest.OwnedSlice(u8),
     cursor: usize,
     anchor: usize,
 };
@@ -375,11 +375,12 @@ pub const TextEditor = struct {
     }
 
     pub fn deinit(self: *TextEditor) void {
-        clearStack(self.allocator, &self.undo_stack);
-        clearStack(self.allocator, &self.redo_stack);
-        self.undo_stack.deinit(self.allocator);
-        self.redo_stack.deinit(self.allocator);
-        self.buf.deinit(self.allocator);
+        var old_undo = std.zest.replace(&self.undo_stack, .empty);
+        std.zest.deinitOwnedList(&old_undo, self.allocator);
+        var old_redo = std.zest.replace(&self.redo_stack, .empty);
+        std.zest.deinitOwnedList(&old_redo, self.allocator);
+        var old_buf = std.zest.replace(&self.buf, .empty);
+        old_buf.deinit(self.allocator);
     }
 
     pub fn text(self: *const TextEditor) []const u8 {
@@ -414,11 +415,11 @@ pub const TextEditor = struct {
 
         if (str_len > 0) {
             // Dupe `str` before mutating `self.buf` so self-aliasing slices (e.g. `ed.text()`) stay valid.
-            const str_copy = try self.allocator.dupe(u8, str);
-            defer self.allocator.free(str_copy);
+            var str_copy = try std.zest.OwnedSlice(u8).dupe(self.allocator, str);
+            defer str_copy.deinit(self.allocator);
             try self.pushUndoUnbounded();
             errdefer self.popUndo();
-            try self.buf.replaceRange(self.allocator, range[0], sel_len, str_copy);
+            try self.buf.replaceRange(self.allocator, range[0], sel_len, str_copy.constSlice());
         } else {
             try self.pushUndoUnbounded();
             errdefer self.popUndo();
@@ -523,21 +524,18 @@ pub const TextEditor = struct {
 
         const del_len = end - start;
         const tail_len = self.buf.items.len - end;
-        if (tail_len > 0) {
-            std.mem.copyForwards(
-                u8,
-                self.buf.items[start .. start + tail_len],
-                self.buf.items[end..],
-            );
+        for (0..tail_len) |i| {
+            const b = self.buf.items[end + i];
+            self.buf.items[start + i] = b;
         }
-        self.buf.items.len -= del_len;
+        self.buf.shrinkRetainingCapacity(self.buf.items.len - del_len);
         self.cursor = start;
         self.anchor = start;
     }
 
     fn makeSnapshot(allocator: std.mem.Allocator, src: []const u8, cursor: usize, anchor: usize) !Snapshot {
         return .{
-            .text = try allocator.dupe(u8, src),
+            .text = try std.zest.OwnedSlice(u8).dupe(allocator, src),
             .cursor = cursor,
             .anchor = anchor,
         };
@@ -551,14 +549,15 @@ pub const TextEditor = struct {
 
     fn popUndo(self: *TextEditor) void {
         if (self.undo_stack.pop()) |undone| {
-            self.allocator.free(undone.text);
+            var owned = undone;
+            owned.text.deinit(self.allocator);
         }
     }
 
     fn trimUndoStack(allocator: std.mem.Allocator, stack: *std.ArrayList(Snapshot)) void {
         while (stack.items.len > MAX_UNDO) {
-            const oldest = stack.orderedRemove(0);
-            allocator.free(oldest.text);
+            var oldest = stack.orderedRemove(0);
+            oldest.text.deinit(allocator);
         }
     }
 
@@ -576,8 +575,8 @@ pub const TextEditor = struct {
         snap: Snapshot,
     ) void {
         if (stack.items.len >= MAX_UNDO) {
-            const oldest = stack.orderedRemove(0);
-            allocator.free(oldest.text);
+            var oldest = stack.orderedRemove(0);
+            oldest.text.deinit(allocator);
         }
         stack.appendAssumeCapacity(snap);
     }
@@ -593,28 +592,25 @@ pub const TextEditor = struct {
         if (from.items.len == 0) return false;
 
         const last_idx = from.items.len - 1;
-        const target = from.items[last_idx];
+        const target_len = from.items[last_idx].text.len();
         if (to.items.len < MAX_UNDO) {
             try to.ensureUnusedCapacity(allocator, 1);
         }
-        try buf.ensureTotalCapacity(allocator, target.text.len);
+        try buf.ensureTotalCapacity(allocator, target_len);
         const snap = try makeSnapshot(allocator, buf.items, cursor.*, anchor.*);
 
-        _ = from.pop();
+        var target = from.pop().?;
         pushPreparedSnapshot(allocator, to, snap);
 
         buf.clearRetainingCapacity();
-        buf.appendSliceAssumeCapacity(target.text);
+        buf.appendSliceAssumeCapacity(target.text.constSlice());
         cursor.* = target.cursor;
         anchor.* = target.anchor;
-        allocator.free(target.text);
+        target.text.deinit(allocator);
         return true;
     }
 
     fn clearStack(allocator: std.mem.Allocator, stack: *std.ArrayList(Snapshot)) void {
-        for (stack.items) |snap| {
-            allocator.free(snap.text);
-        }
-        stack.clearRetainingCapacity();
+        std.zest.clearOwnedList(stack, allocator);
     }
 };

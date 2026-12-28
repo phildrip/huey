@@ -13,8 +13,8 @@ pub const SumTree = struct {
     allocator: std.mem.Allocator,
     count: usize,
     size: usize,
-    heights: []f32,
-    tree: []f64,
+    heights: std.zest.OwnedSlice(f32),
+    tree: std.zest.OwnedSlice(f64),
     total: f64,
 
     fn sanitizeHeight(h: f32) f32 {
@@ -35,8 +35,8 @@ pub const SumTree = struct {
                 .allocator = allocator,
                 .count = 0,
                 .size = 0,
-                .heights = &.{},
-                .tree = &.{},
+                .heights = .empty,
+                .tree = .empty,
                 .total = 0.0,
             };
         }
@@ -44,37 +44,37 @@ pub const SumTree = struct {
         const h = sanitizeHeight(row_height);
         const size = nextPow2(count);
 
-        const heights = try allocator.alloc(f32, count);
-        errdefer allocator.free(heights);
+        var heights = try std.zest.OwnedSlice(f32).init(allocator, count);
+        errdefer heights.deinit(allocator);
 
-        const tree = try allocator.alloc(f64, 2 * size);
-        errdefer allocator.free(tree);
+        var tree = try std.zest.OwnedSlice(f64).init(allocator, 2 * size);
 
-        @memset(heights, h);
-        @memset(tree[0..size], 0.0);
-        @memset(tree[size .. size + count], @as(f64, h));
-        @memset(tree[size + count .. 2 * size], 0.0);
+        @memset(heights.slice(), h);
+        @memset(tree.slice(), 0.0);
+        @memset(tree.slice()[size .. size + count], @as(f64, h));
 
         var p: usize = size - 1;
         while (p >= 1) : (p -= 1) {
-            tree[p] = tree[2 * p] + tree[2 * p + 1];
+            const sum = tree.items[2 * p] + tree.items[2 * p + 1];
+            tree.items[p] = sum;
         }
 
+        const total = tree.items[1];
         return .{
             .allocator = allocator,
             .count = count,
             .size = size,
             .heights = heights,
             .tree = tree,
-            .total = tree[1],
+            .total = total,
         };
     }
 
     pub fn deinit(self: *SumTree) void {
-        if (self.heights.len > 0) self.allocator.free(self.heights);
-        if (self.tree.len > 0) self.allocator.free(self.tree);
-        self.heights = &.{};
-        self.tree = &.{};
+        var old_heights = std.zest.replace(&self.heights, .empty);
+        old_heights.deinit(self.allocator);
+        var old_tree = std.zest.replace(&self.tree, .empty);
+        old_tree.deinit(self.allocator);
         self.count = 0;
         self.size = 0;
         self.total = 0.0;
@@ -83,21 +83,22 @@ pub const SumTree = struct {
     pub fn setRowHeight(self: *SumTree, idx: usize, height: f32) void {
         if (idx >= self.count) return;
         const new_h = sanitizeHeight(height);
-        if (self.heights[idx] == new_h) return;
+        if (self.heights.items[idx] == new_h) return;
 
-        self.heights[idx] = new_h;
+        self.heights.items[idx] = new_h;
         var p: usize = self.size + idx;
-        self.tree[p] = @as(f64, new_h);
+        self.tree.items[p] = @as(f64, new_h);
         p >>= 1;
         while (p >= 1) : (p >>= 1) {
-            self.tree[p] = self.tree[2 * p] + self.tree[2 * p + 1];
+            const sum = self.tree.items[2 * p] + self.tree.items[2 * p + 1];
+            self.tree.items[p] = sum;
         }
-        self.total = self.tree[1];
+        self.total = self.tree.items[1];
     }
 
     pub fn getRowHeight(self: *const SumTree, idx: usize) f32 {
         if (idx >= self.count) return 0.0;
-        return self.heights[idx];
+        return self.heights.items[idx];
     }
 
     pub fn totalHeight(self: *const SumTree) f64 {
@@ -114,12 +115,12 @@ pub const SumTree = struct {
         var r: usize = self.size + clamped;
         while (l < r) {
             if ((l & 1) != 0) {
-                sum += self.tree[l];
+                sum += self.tree.items[l];
                 l += 1;
             }
             if ((r & 1) != 0) {
                 r -= 1;
-                sum += self.tree[r];
+                sum += self.tree.items[r];
             }
             l >>= 1;
             r >>= 1;
@@ -136,7 +137,7 @@ pub const SumTree = struct {
         var rem: f64 = y;
         while (node < self.size) {
             const left = node * 2;
-            const left_sum = self.tree[left];
+            const left_sum = self.tree.items[left];
             if (left_sum <= rem) {
                 rem -= left_sum;
                 node = left + 1;

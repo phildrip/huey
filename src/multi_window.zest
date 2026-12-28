@@ -205,11 +205,11 @@ pub const MultiWindowManager = struct {
     }
 
     fn migrateWindowsFromOutput(self: *MultiWindowManager, output_id: u32) void {
-        const fallback = self.firstConnectedOutput();
+        const fallback: ?OutputState = if (self.firstConnectedOutput()) |fb| fb.* else null;
         for (self.windows[0..self.window_count]) |*win| {
             if (win.output_id != output_id) continue;
             if (fallback) |fb| {
-                _ = attachWindowToOutput(win, fb.*, true);
+                _ = attachWindowToOutput(win, fb, true);
             } else {
                 win.output_id = 0;
                 win.refresh_mhz = 60_000;
@@ -305,7 +305,7 @@ pub const MultiWindowManager = struct {
         {
             return error.InvalidWindowSize;
         }
-        const out = self.findConnectedOutput(output_id) orelse return error.OutputNotFound;
+        const out = (self.findConnectedOutput(output_id) orelse return error.OutputNotFound).*;
         if (self.window_count >= MAX_WINDOWS) return error.TooManyWindows;
 
         const id = self.allocateWindowId();
@@ -344,10 +344,10 @@ pub const MultiWindowManager = struct {
 
     /// Moves a window to another connected output and flags reraster/dirty if scale changed.
     pub fn moveWindowToOutput(self: *MultiWindowManager, window_id: u32, new_output_id: u32) Error!bool {
-        const out = self.findConnectedOutput(new_output_id) orelse return error.OutputNotFound;
+        const out = (self.findConnectedOutput(new_output_id) orelse return error.OutputNotFound).*;
         const win = self.findWindowMut(window_id) orelse return error.WindowNotFound;
         const output_changed = win.output_id != out.id;
-        return attachWindowToOutput(win, out.*, output_changed);
+        return attachWindowToOutput(win, out, output_changed);
     }
 
     /// Updates a window's scale from a wp_fractional_scale_v1 120-based denominator value.

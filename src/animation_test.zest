@@ -1,7 +1,7 @@
 const std = @import("std");
-const anim = @import("animation.zig");
-const core = @import("core.zig");
-const tokens = @import("tokens.zig");
+const anim = @import("animation.zest");
+const core = @import("core_types.zest");
+const tokens = @import("tokens_core.zest");
 
 test "SpringState: converges smoothly to target, preserves momentum on retarget, and settles to 0% idle" {
     var s = anim.SpringState.init(0.0);

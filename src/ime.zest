@@ -1,5 +1,5 @@
 const std = @import("std");
-const core = @import("core.zig");
+const core = @import("core_types.zest");
 
 pub const MAX_IME_BUF: usize = 256;
 
@@ -173,10 +173,50 @@ pub const ImeState = struct {
         }
     }
 
-    pub fn caretRect(self: *const ImeState, arena: *const core.LayoutArena) ?core.Rect {
-        const target = self.targetNode() orelse return null;
-        if (!arena.isEnabledTree(target)) return null;
-        const r = arena.getRect(target) orelse return null;
+    /// Intersects `rect` against all `ancestor_clips`, returning `null` if `rect` or any
+    /// clip is non-finite/empty or if the resulting intersection is empty.
+    pub fn clipRect(rect: core.Rect, ancestor_clips: []const core.Rect) ?core.Rect {
+        if (!std.math.isFinite(rect.x) or !std.math.isFinite(rect.y) or
+            !std.math.isFinite(rect.w) or !std.math.isFinite(rect.h) or
+            rect.w <= 0.0 or rect.h <= 0.0)
+        {
+            return null;
+        }
+        var x0 = rect.x;
+        var y0 = rect.y;
+        var x1 = rect.x + rect.w;
+        var y1 = rect.y + rect.h;
+
+        for (ancestor_clips) |ar| {
+            if (!std.math.isFinite(ar.x) or !std.math.isFinite(ar.y) or
+                !std.math.isFinite(ar.w) or !std.math.isFinite(ar.h) or
+                ar.w <= 0.0 or ar.h <= 0.0)
+            {
+                return null;
+            }
+            x0 = @max(x0, ar.x);
+            y0 = @max(y0, ar.y);
+            x1 = @min(x1, ar.x + ar.w);
+            y1 = @min(y1, ar.y + ar.h);
+            if (x1 <= x0 or y1 <= y0) return null;
+        }
+
+        return .{
+            .x = x0,
+            .y = y0,
+            .w = x1 - x0,
+            .h = y1 - y0,
+        };
+    }
+
+    /// Computes the caret rect from a resolved target node rect and its ancestor clip rects.
+    /// (Pure Core Zest: callers with a `core.LayoutArena` use `arena.caretRectForIme(&ime)`.)
+    pub fn caretRectFromBounds(
+        self: *const ImeState,
+        r: core.Rect,
+        ancestor_clips: []const core.Rect,
+    ) ?core.Rect {
+        _ = self.targetNode() orelse return null;
         if (!std.math.isFinite(r.x) or !std.math.isFinite(r.y) or
             !std.math.isFinite(r.w) or !std.math.isFinite(r.h))
         {
@@ -190,38 +230,12 @@ pub const ImeState = struct {
         const caret_h: f32 = @max(0.0, r.h - pad_y * 2.0);
         if (caret_w <= 0.0 or caret_h <= 0.0) return null;
 
-        var x0 = r.x + pad_x;
-        var y0 = r.y + pad_y;
-        var x1 = x0 + caret_w;
-        var y1 = y0 + caret_h;
-
-        var anc_opt = arena.getParent(target);
-        var steps: usize = 0;
-        const max_steps = arena.nodes.len;
-        while (anc_opt) |anc| : (steps += 1) {
-            if (steps >= max_steps) break;
-            if (arena.isClipChildren(anc)) {
-                const ar = arena.getRect(anc) orelse return null;
-                if (!std.math.isFinite(ar.x) or !std.math.isFinite(ar.y) or
-                    !std.math.isFinite(ar.w) or !std.math.isFinite(ar.h) or
-                    ar.w <= 0.0 or ar.h <= 0.0)
-                {
-                    return null;
-                }
-                x0 = @max(x0, ar.x);
-                y0 = @max(y0, ar.y);
-                x1 = @min(x1, ar.x + ar.w);
-                y1 = @min(y1, ar.y + ar.h);
-                if (x1 <= x0 or y1 <= y0) return null;
-            }
-            anc_opt = arena.getParent(anc);
-        }
-
-        return .{
-            .x = x0,
-            .y = y0,
-            .w = x1 - x0,
-            .h = y1 - y0,
+        const base_caret: core.Rect = .{
+            .x = r.x + pad_x,
+            .y = r.y + pad_y,
+            .w = caret_w,
+            .h = caret_h,
         };
+        return clipRect(base_caret, ancestor_clips);
     }
 };

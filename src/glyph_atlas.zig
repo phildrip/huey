@@ -1,18 +1,26 @@
+//! Audited `.zig` font rasterization substrate backed by `stb_truetype_impl.zest`
+//! + `stb_truetype_impl_ffi.zig` (translated natively from `src/stb_truetype_impl.c` via Winnow).
 const std = @import("std");
 const core = @import("core.zig");
+const stbtt = @import("stb_truetype_impl_ffi.zig");
 
 const StbttFontInfo = extern struct {
     storage: [512]u8 align(16) = @splat(0),
 };
 
-extern "c" fn huey_stbtt_get_font_offset_for_index(data: [*]const u8, index: c_int) c_int;
-extern "c" fn huey_stbtt_init_font(info_buf: *StbttFontInfo, data: [*]const u8, offset: c_int) c_int;
-extern "c" fn huey_stbtt_get_font_vmetrics(info_buf: *const StbttFontInfo, ascent: *c_int, descent: *c_int, line_gap: *c_int) void;
-extern "c" fn huey_stbtt_scale_for_pixel_height(info_buf: *const StbttFontInfo, pixels: f32) f32;
-extern "c" fn huey_stbtt_get_codepoint_hmetrics(info_buf: *const StbttFontInfo, codepoint: c_int, advance_width: *c_int, left_side_bearing: *c_int) void;
-extern "c" fn huey_stbtt_get_codepoint_bitmap_box(info_buf: *const StbttFontInfo, codepoint: c_int, scale_x: f32, scale_y: f32, ix0: *c_int, iy0: *c_int, ix1: *c_int, iy1: *c_int) void;
-extern "c" fn huey_stbtt_make_codepoint_bitmap(info_buf: *const StbttFontInfo, output: [*]u8, out_w: c_int, out_h: c_int, out_stride: c_int, scale_x: f32, scale_y: f32, codepoint: c_int) void;
-extern "c" fn huey_stbtt_get_codepoint_kern_advance(info_buf: *const StbttFontInfo, ch1: c_int, ch2: c_int) c_int;
+comptime {
+    std.debug.assert(@sizeOf(stbtt.stbtt_fontinfo) <= @sizeOf(StbttFontInfo));
+    std.debug.assert(@alignOf(stbtt.stbtt_fontinfo) <= @alignOf(StbttFontInfo));
+}
+
+const huey_stbtt_get_font_offset_for_index = stbtt.huey_stbtt_get_font_offset_for_index;
+const huey_stbtt_init_font = stbtt.huey_stbtt_init_font;
+const huey_stbtt_get_font_vmetrics = stbtt.huey_stbtt_get_font_vmetrics;
+const huey_stbtt_scale_for_pixel_height = stbtt.huey_stbtt_scale_for_pixel_height;
+const huey_stbtt_get_codepoint_hmetrics = stbtt.huey_stbtt_get_codepoint_hmetrics;
+const huey_stbtt_get_codepoint_bitmap_box = stbtt.huey_stbtt_get_codepoint_bitmap_box;
+const huey_stbtt_make_codepoint_bitmap = stbtt.huey_stbtt_make_codepoint_bitmap;
+const huey_stbtt_get_codepoint_kern_advance = stbtt.huey_stbtt_get_codepoint_kern_advance;
 
 pub const GlyphKey = struct {
     codepoint: u21,
@@ -166,12 +174,12 @@ pub const GlyphAtlas = struct {
         const owned_font = try allocator.dupe(u8, font_bytes);
         errdefer allocator.free(owned_font);
 
-        const offset = huey_stbtt_get_font_offset_for_index(owned_font.ptr, 0);
+        const offset = huey_stbtt_get_font_offset_for_index(@ptrCast(owned_font.ptr), 0);
         if (offset < 0 or @as(usize, @intCast(offset)) >= owned_font.len) {
             return error.InvalidFont;
         }
         var font_info: StbttFontInfo = .{};
-        if (huey_stbtt_init_font(&font_info, owned_font.ptr, offset) == 0) {
+        if (huey_stbtt_init_font(&font_info, @ptrCast(owned_font.ptr), offset) == 0) {
             return error.InvalidFont;
         }
 
@@ -300,7 +308,7 @@ pub const GlyphAtlas = struct {
         const dst_offset = @as(usize, pos.y) * @as(usize, self.width) + @as(usize, pos.x);
         huey_stbtt_make_codepoint_bitmap(
             &self.font,
-            self.pixels[dst_offset..].ptr,
+            @ptrCast(self.pixels[dst_offset..].ptr),
             @intCast(bw),
             @intCast(bh),
             @intCast(self.width),

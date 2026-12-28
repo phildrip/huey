@@ -1,288 +1,41 @@
+//! Audited `.zig` SoA layout engine substrate (`LayoutArena` over `std.MultiArrayList(Node)`).
+//! Pure value types, Nord palette, color math, and geometry live in `core_types.zest` and are re-exported here.
+//! `LayoutArena` remains `.zig` because `Node` carries borrowed `[]const u8` labels in `MultiArrayList`
+//! and performs multi-column SoA `.items(.field)` borrows (mirroring `std.zest.slot_map_arena.zig`).
 const std = @import("std");
+pub const core_types = @import("core_types.zest");
 
-pub const NodeId = packed struct(u32) {
-    index: u16,
-    gen: u16,
-};
+pub const NodeId = core_types.NodeId;
+pub const Rect = core_types.Rect;
+pub const Color = core_types.Color;
+pub const QUAD_MODE_RECT = core_types.QUAD_MODE_RECT;
+pub const QUAD_MODE_GLYPH = core_types.QUAD_MODE_GLYPH;
+pub const QUAD_MODE_ARC = core_types.QUAD_MODE_ARC;
+pub const QUAD_MODE_SURFACE = core_types.QUAD_MODE_SURFACE;
+pub const QUAD_MODE_CAPSULE = core_types.QUAD_MODE_CAPSULE;
+pub const QuadInstance = core_types.QuadInstance;
+pub const Nord = core_types.Nord;
+pub const MAX_GRID_COLS = core_types.MAX_GRID_COLS;
+pub const sanitizeColor = core_types.sanitizeColor;
+pub const srgbToLinearColor = core_types.srgbToLinearColor;
+pub const linearToSrgbColor = core_types.linearToSrgbColor;
+pub const blendOverLinear = core_types.blendOverLinear;
+pub const srgbToOklabL = core_types.srgbToOklabL;
+pub const oklabToSrgb = core_types.oklabToSrgb;
+pub const snapRectToPhysical = core_types.snapRectToPhysical;
+pub const Justify = core_types.Justify;
+pub const Align = core_types.Align;
+pub const NodeKind = core_types.NodeKind;
+pub const SemanticRole = core_types.SemanticRole;
 
-pub const Rect = struct {
-    x: f32 = 0,
-    y: f32 = 0,
-    w: f32 = 0,
-    h: f32 = 0,
-};
-
-pub const Color = [4]f32;
-
-pub const QUAD_MODE_RECT: f32 = 0.0;
-pub const QUAD_MODE_GLYPH: f32 = 1.0;
-pub const QUAD_MODE_ARC: f32 = 2.0;
-pub const QUAD_MODE_SURFACE: f32 = 3.0;
-pub const QUAD_MODE_CAPSULE: f32 = 4.0;
-
-pub const QuadInstance = extern struct {
-    pos_size: [4]f32,
-    uv_rect: [4]f32 = .{ 0.0, 0.0, 0.0, 0.0 },
-    color: [4]f32,
-    border_color: [4]f32,
-    params: [4]f32, // [corner_radius/angle, border_width/thickness, shadow_or_glow_blur, mode]
-    clip_rect: [4]f32 = .{ -1e9, -1e9, 1e9, 1e9 }, // [min_x, min_y, max_x, max_y] in physical pixels
-
-    pub const empty: QuadInstance = .{
-        .pos_size = .{ 0.0, 0.0, 0.0, 0.0 },
-        .color = .{ 0.0, 0.0, 0.0, 0.0 },
-        .border_color = .{ 0.0, 0.0, 0.0, 0.0 },
-        .params = .{ 0.0, 0.0, 0.0, 0.0 },
-    };
-};
-
-fn hexColor(comptime rgb: u24) Color {
-    const r: f32 = @floatFromInt((rgb >> 16) & 0xFF);
-    const g: f32 = @floatFromInt((rgb >> 8) & 0xFF);
-    const b: f32 = @floatFromInt(rgb & 0xFF);
-    return .{ r / 255.0, g / 255.0, b / 255.0, 1.0 };
-}
-
-pub const Nord = struct {
-    // Polar Night
-    pub const polar_night_0: Color = hexColor(0x2E3440);
-    pub const polar_night_1: Color = hexColor(0x3B4252);
-    pub const polar_night_2: Color = hexColor(0x434C5E);
-    pub const polar_night_3: Color = hexColor(0x4C566A);
-
-    // Snow Storm
-    pub const snow_storm_0: Color = hexColor(0xD8DEE9);
-    pub const snow_storm_1: Color = hexColor(0xE5E9F0);
-    pub const snow_storm_2: Color = hexColor(0xECEFF4);
-
-    // Frost
-    pub const frost_0: Color = hexColor(0x8FBCBB);
-    pub const frost_1: Color = hexColor(0x88C0D0);
-    pub const frost_2: Color = hexColor(0x81A1C1);
-    pub const frost_3: Color = hexColor(0x5E81AC);
-
-    // Aurora
-    pub const aurora_red: Color = hexColor(0xBF616A);
-    pub const aurora_orange: Color = hexColor(0xD08770);
-    pub const aurora_yellow: Color = hexColor(0xEBCB8B);
-    pub const aurora_green: Color = hexColor(0xA3BE8C);
-    pub const aurora_purple: Color = hexColor(0xB48EAD);
-
-    pub const transparent: Color = .{ 0.0, 0.0, 0.0, 0.0 };
-};
-
-pub const MAX_GRID_COLS: u16 = 64;
-
-fn sanitizeFinite(v: f32) f32 {
-    if (!std.math.isFinite(v)) return 0.0;
-    return v;
-}
-
-fn sanitizeNonNeg(v: f32) f32 {
-    if (!std.math.isFinite(v) or v < 0.0) return 0.0;
-    return v;
-}
-
-fn clampF32(v: f64) f32 {
-    if (!std.math.isFinite(v)) return 0.0;
-    const max_f: f64 = std.math.floatMax(f32);
-    const clamped = std.math.clamp(v, -max_f, max_f);
-    const f: f32 = @floatCast(clamped);
-    return if (std.math.isFinite(f)) f else 0.0;
-}
-
-fn clampDim(val: f32, min_v_raw: f32, max_v_raw: f32) f32 {
-    const min_v = sanitizeNonNeg(min_v_raw);
-    const max_v_san = sanitizeNonNeg(max_v_raw);
-    var v = sanitizeNonNeg(val);
-    if (max_v_san > 0.0) {
-        const eff_max = @max(min_v, max_v_san);
-        v = @min(v, eff_max);
-    }
-    return @max(v, min_v);
-}
-
-fn sanitizeUnit(v: f32) f32 {
-    if (!std.math.isFinite(v) or v <= 0.0) return 0.0;
-    if (v >= 1.0) return 1.0;
-    return v;
-}
-
-pub fn sanitizeColor(c: Color) Color {
-    return .{
-        sanitizeUnit(c[0]),
-        sanitizeUnit(c[1]),
-        sanitizeUnit(c[2]),
-        sanitizeUnit(c[3]),
-    };
-}
-
-fn sanitizeFontSize(v: f32) f32 {
-    if (!std.math.isFinite(v) or v <= 0.0) return 16.0;
-    return v;
-}
-
-fn linearToSrgb(c: f32) f32 {
-    const x = sanitizeUnit(c);
-    if (x <= 0.0031308) {
-        return 12.92 * x;
-    }
-    if (x >= 1.0) {
-        return 1.0;
-    }
-    return sanitizeUnit(1.055 * std.math.pow(f32, x, 1.0 / 2.4) - 0.055);
-}
-
-fn srgbToLinear(c: f32) f32 {
-    const x = sanitizeUnit(c);
-    if (x <= 0.04045) {
-        return x / 12.92;
-    }
-    if (x >= 1.0) {
-        return 1.0;
-    }
-    return sanitizeUnit(std.math.pow(f32, (x + 0.055) / 1.055, 2.4));
-}
-
-pub fn srgbToLinearColor(c: Color) Color {
-    return .{
-        srgbToLinear(c[0]),
-        srgbToLinear(c[1]),
-        srgbToLinear(c[2]),
-        sanitizeUnit(c[3]),
-    };
-}
-
-pub fn linearToSrgbColor(c: Color) Color {
-    return .{
-        linearToSrgb(c[0]),
-        linearToSrgb(c[1]),
-        linearToSrgb(c[2]),
-        sanitizeUnit(c[3]),
-    };
-}
-
-pub fn blendOverLinear(src_srgb: Color, dst_srgb: Color) Color {
-    const src = srgbToLinearColor(src_srgb);
-    const dst = srgbToLinearColor(dst_srgb);
-    const sa = src[3];
-    const da = dst[3];
-    const inv_sa = 1.0 - sa;
-    const out_a = sanitizeUnit(sa + da * inv_sa);
-    if (out_a <= 1e-6) {
-        return .{ 0.0, 0.0, 0.0, 0.0 };
-    }
-    const out_r = (src[0] * sa + dst[0] * da * inv_sa) / out_a;
-    const out_g = (src[1] * sa + dst[1] * da * inv_sa) / out_a;
-    const out_b = (src[2] * sa + dst[2] * da * inv_sa) / out_a;
-    return linearToSrgbColor(.{ out_r, out_g, out_b, out_a });
-}
-
-pub fn srgbToOklabL(color: Color) f32 {
-    const r = srgbToLinear(color[0]);
-    const g = srgbToLinear(color[1]);
-    const b = srgbToLinear(color[2]);
-
-    const l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
-    const m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
-    const s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
-
-    const l_ = std.math.cbrt(@max(0.0, l));
-    const m_ = std.math.cbrt(@max(0.0, m));
-    const s_ = std.math.cbrt(@max(0.0, s));
-
-    const l_ok = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
-    return sanitizeUnit(l_ok);
-}
-
-pub fn oklabToSrgb(l_ok: f32, a_ok: f32, b_ok: f32, alpha: f32) Color {
-    const l_ = l_ok + 0.3963377774 * a_ok + 0.2158037573 * b_ok;
-    const m_ = l_ok - 0.1055613458 * a_ok - 0.0638541728 * b_ok;
-    const s_ = l_ok - 0.0894841775 * a_ok - 1.2914855480 * b_ok;
-
-    const l = l_ * l_ * l_;
-    const m = m_ * m_ * m_;
-    const s = s_ * s_ * s_;
-
-    const r_lin = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
-    const g_lin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
-    const b_lin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
-
-    return .{
-        linearToSrgb(r_lin),
-        linearToSrgb(g_lin),
-        linearToSrgb(b_lin),
-        sanitizeUnit(alpha),
-    };
-}
-
-pub fn snapRectToPhysical(r: Rect, scale: f32) Rect {
-    if (!std.math.isFinite(scale) or scale <= 0.0) return .{};
-    if (!std.math.isFinite(r.x) or !std.math.isFinite(r.y) or
-        !std.math.isFinite(r.w) or !std.math.isFinite(r.h))
-    {
-        return .{};
-    }
-    const w = sanitizeNonNeg(r.w);
-    const h = sanitizeNonNeg(r.h);
-    const x0 = @round(r.x * scale);
-    const y0 = @round(r.y * scale);
-    const x1 = @round((r.x + w) * scale);
-    const y1 = @round((r.y + h) * scale);
-    if (!std.math.isFinite(x0) or !std.math.isFinite(y0) or
-        !std.math.isFinite(x1) or !std.math.isFinite(y1))
-    {
-        return .{};
-    }
-    const pw = x1 - x0;
-    const ph = y1 - y0;
-    if (!std.math.isFinite(pw) or !std.math.isFinite(ph)) {
-        return .{};
-    }
-    return .{
-        .x = x0,
-        .y = y0,
-        .w = @max(0.0, pw),
-        .h = @max(0.0, ph),
-    };
-}
-
-pub const Justify = enum {
-    start,
-    center,
-    end,
-    space_between,
-    space_around,
-    space_evenly,
-};
-
-pub const Align = enum {
-    start,
-    center,
-    end,
-    stretch,
-};
-
-pub const NodeKind = enum {
-    vstack,
-    hstack,
-    zstack,
-    grid,
-    card,
-    toggle,
-    slider,
-    bar,
-};
-
-pub const SemanticRole = enum {
-    container,
-    panel,
-    switch_control,
-    slider,
-    progress_bar,
-    swatch,
-};
-
+const sanitizeFinite = core_types.sanitizeFinite;
+const sanitizeNonNeg = core_types.sanitizeNonNeg;
+const clampF32 = core_types.clampF32;
+const clampDim = core_types.clampDim;
+const sanitizeUnit = core_types.sanitizeUnit;
+const sanitizeFontSize = core_types.sanitizeFontSize;
+const linearToSrgb = core_types.linearToSrgb;
+const srgbToLinear = core_types.srgbToLinear;
 pub const NodeDesc = struct {
     kind: NodeKind = .vstack,
     role: SemanticRole = .container,
@@ -1388,6 +1141,39 @@ pub const LayoutArena = struct {
     pub fn getRect(self: *const LayoutArena, id: NodeId) ?Rect {
         const idx = self.resolveIndex(id) orelse return null;
         return self.nodes.items(.rect)[idx];
+    }
+
+    /// Resolves the active IME target node's caret rect against all ancestor `clip_children`
+    /// bounds (in batches of 64 so arbitrarily deep chains up to `self.nodes.len` are never
+    /// dropped), delegating pure geometry calculation to `ime.ImeState`.
+    pub fn caretRectForIme(self: *const LayoutArena, ime_state: *const @import("ime.zest").ImeState) ?Rect {
+        const ime = @import("ime.zest");
+        const target = ime_state.targetNode() orelse return null;
+        if (!self.isEnabledTree(target)) return null;
+        const r = self.getRect(target) orelse return null;
+        var cur_caret = ime_state.caretRectFromBounds(r, &.{}) orelse return null;
+        var clips: [64]Rect = @splat(.{});
+        var clip_count: usize = 0;
+        var anc_opt = self.getParent(target);
+        var steps: usize = 0;
+        const max_steps = self.nodes.len;
+        while (anc_opt) |anc| : (steps += 1) {
+            if (steps >= max_steps) break;
+            if (self.isClipChildren(anc)) {
+                const ar = self.getRect(anc) orelse return null;
+                clips[clip_count] = ar;
+                clip_count += 1;
+                if (clip_count == clips.len) {
+                    cur_caret = ime.ImeState.clipRect(cur_caret, clips[0..clip_count]) orelse return null;
+                    clip_count = 0;
+                }
+            }
+            anc_opt = self.getParent(anc);
+        }
+        if (clip_count > 0) {
+            cur_caret = ime.ImeState.clipRect(cur_caret, clips[0..clip_count]) orelse return null;
+        }
+        return cur_caret;
     }
 
     pub fn getKind(self: *const LayoutArena, id: NodeId) ?NodeKind {

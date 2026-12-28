@@ -1,3 +1,4 @@
+//! Audited `.zig` GPU/FFI substrate: Sokol / OpenGL ES C interop (`@cImport` / `extern`) and quad buffer upload.
 const std = @import("std");
 const core = @import("core.zig");
 

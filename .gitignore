@@ -3,3 +3,6 @@ build/
 zig-out/
 *.keystore
 .beads.gate.lock
+
+zest-out/
+.zest-cache/
